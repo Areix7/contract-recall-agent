@@ -1,0 +1,1180 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agent 数字智能 · 合同召回台</title>
+  <style>
+    :root {
+      --paper: #f4f0e8;
+      --panel: #fffdf8;
+      --ink: #24211c;
+      --muted: #746e64;
+      --line: #e3dbce;
+      --line-strong: #cfc4b4;
+      --sidebar: #1d1c19;
+      --sidebar-muted: #a9a193;
+      --accent: #c55f3d;
+      --accent-dark: #9e4528;
+      --accent-soft: #fae8df;
+      --teal: #2f6f68;
+      --teal-soft: #e5f1ee;
+      --green: #2e6b4e;
+      --green-soft: #e7f2ea;
+      --amber: #925a17;
+      --amber-soft: #fff3dc;
+      --red: #a83b30;
+      --red-soft: #fae9e5;
+      --shadow: 0 12px 36px rgba(50, 42, 31, .07);
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      background-color: var(--paper);
+      background-image:
+        linear-gradient(rgba(36,33,28,.022) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(36,33,28,.022) 1px, transparent 1px);
+      background-size: 28px 28px;
+      color: var(--ink);
+      font-family: Inter, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+      font-size: 14px;
+      line-height: 1.55;
+    }
+    ::selection { background: var(--accent); color: #fff; }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    .shell { min-height: 100vh; display: grid; grid-template-columns: 228px 1fr; }
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      background: var(--sidebar);
+      color: #eee8dd;
+      padding: 26px 14px 20px;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid #3b3832;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; padding: 0 10px; }
+    .brand-mark {
+      width: 34px; height: 34px; border-radius: 4px 10px 4px 4px; background: var(--accent); color: #fff;
+      display: grid; place-items: center; font-weight: 800; font-size: 16px;
+      box-shadow: 4px 4px 0 rgba(197,95,61,.18);
+    }
+    .brand-title { font-size: 16px; font-weight: 760; letter-spacing: -.01em; }
+    .brand-sub { color: var(--sidebar-muted); font-size: 10px; margin: 2px 0 0; letter-spacing: .08em; font-family: "SFMono-Regular", Consolas, monospace; }
+    .nav-label {
+      padding: 0 11px; margin: 28px 0 9px; color: #888176; font-size: 10px;
+      letter-spacing: .12em; text-transform: uppercase;
+    }
+    .nav { display: flex; flex-direction: column; gap: 4px; }
+    .nav button {
+      width: 100%; border: 0; background: transparent; color: #c9c2b6;
+      text-align: left; padding: 10px 12px; border-radius: 3px 9px 9px 3px;
+      display: flex; align-items: center; gap: 10px;
+      border-left: 2px solid transparent;
+    }
+    .nav button:hover { background: #292621; color: #fff; }
+    .nav button.active { background: #302d28; color: #fff; font-weight: 650; border-left-color: var(--accent); }
+    .nav .nav-dot { width: 6px; height: 6px; border-radius: 99px; background: var(--accent); }
+    .sidebar-foot { margin-top: auto; padding: 14px 11px 2px; color: #8f887c; font-size: 11px; line-height: 1.65; }
+    .main { min-width: 0; height: 100vh; padding: 24px 32px 26px; display: flex; flex-direction: column; overflow: hidden; }
+    .topbar { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin-bottom: 16px; padding-bottom: 15px; border-bottom: 1px solid var(--line-strong); }
+    h1 { margin: 0; font-size: 27px; line-height: 1.15; letter-spacing: -.035em; font-weight: 780; }
+    .page-sub { color: var(--muted); margin-top: 7px; font-size: 12px; letter-spacing: .01em; }
+    .top-controls { display: flex; align-items: center; gap: 10px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line);
+      background: rgba(255,253,248,.9); border-radius: 5px; padding: 7px 10px; font-size: 11.5px; color: #5f5a52;
+    }
+    .pill .dot { width: 6px; height: 6px; border-radius: 99px; background: var(--green); }
+    .pill.warn .dot { background: var(--amber); }
+    .pill.action-pill { cursor: pointer; font-weight: 650; transition: border-color .15s ease, transform .15s ease, background .15s ease; }
+    .pill.action-pill:hover { border-color: var(--accent); background: #fff; color: var(--accent-dark); box-shadow: 0 2px 0 rgba(197,95,61,.15); }
+    .pill.action-pill:focus-visible { outline: 3px solid rgba(197,95,61,.18); outline-offset: 2px; }
+    .role-select {
+      border: 1px solid var(--line-strong); background: var(--panel); color: var(--ink);
+      border-radius: 5px; padding: 8px 10px; font-weight: 650; outline: 0;
+    }
+    .employee-block { background: var(--amber-soft); border: 1px solid #e5c998; color: #70430e; border-radius: 14px; padding: 16px 18px; }
+    .hidden { display: none !important; }
+
+    /* Agent */
+    .agent-layout { max-width: none; width: 100%; margin: 0; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .agent-intro { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; margin: 8px 2px 15px; }
+    .agent-intro h2 { margin: 0 0 5px; font-size: 18px; }
+    .agent-intro p { margin: 0; color: var(--muted); font-size: 13px; }
+    .chat-card { position: relative; flex: 1; min-height: 0; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 8px 22px rgba(50,42,31,.055); overflow: hidden; display: flex; flex-direction: column; }
+    .chat-card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: linear-gradient(90deg, var(--accent) 0 120px, var(--teal) 120px 260px, transparent 260px); z-index: 2; }
+    .chat-head { padding: 17px 20px 14px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; background: #fbf8f1; }
+    .chat-head strong { font-size: 12px; letter-spacing: .09em; text-transform: uppercase; }
+    .chat-state { color: var(--muted); font-size: 12px; }
+    .messages { flex: 1; padding: 22px 26px; min-height: 0; max-height: none; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+    .message { display: flex; gap: 10px; max-width: min(940px, 92%); }
+    .message.user { align-self: flex-end; flex-direction: row-reverse; }
+    .avatar { width: 27px; height: 27px; flex: 0 0 27px; border-radius: 4px; display: grid; place-items: center; font-size: 11px; font-weight: 800; }
+    .assistant .avatar { background: var(--sidebar); color: #fff; }
+    .user .avatar { background: var(--accent); color: #fff; }
+    .bubble { background: #f7f3eb; border: 1px solid #e2dacd; border-left: 2px solid var(--accent); border-radius: 2px 10px 10px 2px; padding: 12px 15px; }
+    .user .bubble { background: #2a2824; color: #fff; border-color: #2a2824; border-left: 0; border-right: 2px solid var(--accent); border-radius: 10px 2px 2px 10px; }
+    .bubble p { margin: 0; white-space: pre-wrap; }
+    .thinking { color: var(--muted); display: flex; align-items: center; gap: 8px; }
+    .thinking-dot { width: 7px; height: 7px; border-radius: 99px; background: var(--accent); animation: pulse 1.1s infinite ease-in-out; }
+    @keyframes pulse { 0%,100% { opacity: .35; transform: scale(.88); } 50% { opacity: 1; transform: scale(1.08); } }
+    .trace-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .trace-chip { background: #fff; border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; color: var(--muted); font-size: 10.5px; font-family: "SFMono-Regular", Consolas, monospace; }
+    .answer-sections { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+    .answer-sections .message-card + .message-card { margin-top: 7px; }
+    .message-doc + .message-doc { border-top: 1px solid #eee8df; }
+    .message-doc .doc-row { padding: 8px 2px; border-bottom: 0; }
+    .message-doc .doc-type { width: 76px; flex-basis: 76px; }
+    .section-title { font-size: 12px; color: var(--muted); font-weight: 700; margin: 2px 0 6px; }
+    .message-card { background: #fff; border: 1px solid var(--line); border-radius: 7px; padding: 11px 12px; }
+    .message-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .message-card-title { font-weight: 700; font-size: 13px; }
+    .message-card-sub { color: var(--muted); font-size: 11px; margin-top: 3px; }
+    .message-card-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .missing-strip { background: var(--amber-soft); border: 1px solid #ecd3a7; border-left: 3px solid #c68b2c; color: #72460f; border-radius: 4px; padding: 9px 11px; font-size: 12px; }
+    .missing-tag { display: inline-block; background: #ffe7ba; border-radius: 4px; padding: 2px 8px; margin: 2px 3px 2px 0; font-size: 11px; }
+    .composer { border-top: 1px solid var(--line); padding: 13px 15px; display: flex; gap: 9px; align-items: flex-end; background: #f8f4ec; }
+    .composer textarea {
+      flex: 1; resize: none; min-height: 44px; max-height: 140px; border: 1px solid var(--line-strong);
+      border-radius: 7px; background: #fff; padding: 10px 12px; outline: none; line-height: 1.45;
+    }
+    .composer textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(197,95,61,.12); }
+    .suggested-row { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 11px; }
+    .suggested-chip { border: 1px solid var(--line-strong); background: #fff; color: var(--accent-dark); border-radius: 4px; padding: 5px 10px; font-size: 12px; }
+    .suggested-chip:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .btn {
+      border: 1px solid var(--line-strong); background: #fffdf8; color: var(--ink);
+      border-radius: 7px; padding: 8px 11px; font-weight: 650; font-size: 12px;
+    }
+    .btn:hover { border-color: #aa9f90; }
+    .btn.primary { background: var(--accent); border-color: var(--accent-dark); color: #fff; padding: 10px 16px; box-shadow: 0 2px 0 #7e3822; }
+    .btn.primary:hover { background: var(--accent-dark); }
+    .btn.danger { color: var(--red); }
+    .btn.small { padding: 5px 8px; border-radius: 5px; font-size: 11px; }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+
+    /* Data windows */
+    .window-view { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 13px; padding-bottom: 6px; }
+    .toolbar {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 13px 15px;
+      display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr; gap: 10px; align-items: end;
+    }
+    .toolbar.compact { grid-template-columns: 1.3fr 1fr 1fr; }
+    .field label { display: block; color: var(--muted); font-size: 11px; margin-bottom: 5px; }
+    .field select, .field input {
+      width: 100%; border: 1px solid var(--line-strong); background: #fff; border-radius: 10px;
+      padding: 9px 10px; outline: none;
+    }
+    .field select:focus, .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(197,95,61,.1); }
+    .summary-strip { display: flex; gap: 10px; flex-wrap: wrap; }
+    .summary-pill { background: var(--panel); border: 1px solid var(--line); border-radius: 11px; padding: 9px 12px; min-width: 130px; }
+    .summary-pill .k { color: var(--muted); font-size: 11px; }
+    .summary-pill .v { font-size: 18px; font-weight: 780; margin-top: 2px; }
+    .data-card { background: var(--panel); border: 1px solid var(--line); border-radius: 13px; padding: 14px 16px; }
+    .data-card + .data-card { margin-top: 0; }
+    .data-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+    .data-title { font-weight: 720; font-size: 14px; }
+    .data-sub { color: var(--muted); font-size: 12px; margin-top: 5px; line-height: 1.55; }
+    .data-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .badge { display: inline-flex; align-items: center; border-radius: 99px; padding: 3px 8px; font-size: 11px; font-weight: 700; }
+    .badge.complete { background: var(--green-soft); color: var(--green); }
+    .badge.incomplete { background: var(--amber-soft); color: var(--amber); }
+    .badge.duplicate { background: #f3ede3; color: #766f65; }
+    .account-reveal {
+      margin-top: 10px; background: #f4f1ea; border: 1px solid var(--line); border-radius: 10px;
+      padding: 9px 11px; font-family: "SFMono-Regular", Consolas, monospace; font-size: 12px;
+      display: flex; justify-content: space-between; gap: 10px; align-items: center;
+    }
+    .project-card { background: var(--panel); border: 1px solid var(--line); border-radius: 15px; overflow: hidden; box-shadow: 0 4px 16px rgba(50,42,31,.035); }
+    .project-head { padding: 14px 17px; display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; border-bottom: 1px solid var(--line); }
+    .project-title { font-size: 15px; font-weight: 760; }
+    .project-meta { display: flex; flex-wrap: wrap; gap: 14px; color: var(--muted); font-size: 12px; margin-top: 6px; }
+    .doc-row { display: flex; align-items: center; gap: 12px; padding: 11px 17px; border-bottom: 1px solid #eee8df; }
+    .doc-row:last-child { border-bottom: 0; }
+    .doc-type { width: 88px; flex: 0 0 88px; color: #4e5e61; background: var(--teal-soft); border-radius: 8px; padding: 5px 7px; text-align: center; font-size: 11px; font-weight: 720; }
+    .doc-main { flex: 1; min-width: 0; }
+    .doc-name { font-weight: 680; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .doc-sub { color: var(--muted); font-size: 11px; margin-top: 3px; }
+    .doc-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .empty { background: rgba(255,253,248,.75); border: 1px dashed var(--line-strong); border-radius: 15px; padding: 44px 20px; text-align: center; color: var(--muted); }
+    .empty strong { display: block; color: var(--ink); font-size: 15px; margin-bottom: 6px; }
+    .loading { text-align: center; color: var(--muted); padding: 28px; }
+    .toast { position: fixed; right: 24px; bottom: 24px; z-index: 80; background: var(--sidebar); color: #fff; border-radius: 11px; padding: 12px 15px; box-shadow: 0 14px 38px rgba(0,0,0,.22); max-width: 380px; display: none; }
+    .toast.show { display: block; }
+    .mono { font-family: "SFMono-Regular", Consolas, monospace; }
+    .modal { position: fixed; inset: 0; z-index: 120; background: rgba(25, 23, 20, .58); display: grid; place-items: center; padding: 24px; }
+    .modal-card { position: relative; width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: hidden; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 26px 70px rgba(20,17,12,.3); display: flex; flex-direction: column; }
+    .modal-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--accent); }
+    .modal-head { padding: 20px 20px 15px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; background: #fbf8f1; }
+    .modal-head h3 { margin: 3px 0 0; font-size: 19px; }
+    .modal-eyebrow { color: var(--accent-dark); font-size: 10px; font-weight: 800; letter-spacing: .12em; font-family: "SFMono-Regular", Consolas, monospace; }
+    .modal-close { width: 34px; height: 34px; border: 1px solid var(--line-strong); border-radius: 5px; background: #fff; color: var(--ink); font-size: 20px; line-height: 1; }
+    .modal-body { padding: 18px 20px 22px; overflow-y: auto; }
+    .settings-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .settings-kv { border: 1px solid var(--line); border-left: 2px solid var(--teal); background: #fff; border-radius: 4px; padding: 10px 12px; min-width: 0; }
+    .settings-kv .k { color: var(--muted); font-size: 11px; }
+    .settings-kv .v { font-weight: 700; margin-top: 3px; overflow-wrap: anywhere; }
+    .settings-section { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 16px; }
+    .settings-section:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+    .settings-section h4 { margin: 0 0 6px; font-size: 14px; }
+    .settings-help { color: var(--muted); font-size: 12px; line-height: 1.65; margin: 0 0 12px; }
+    .settings-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
+    .settings-form .field.wide { grid-column: 1 / -1; }
+    .settings-form .field label { color: #625c53; }
+    .settings-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; align-items: center; }
+    .settings-note { border: 1px solid #e5c998; border-left: 3px solid #c68b2c; background: var(--amber-soft); color: #70430e; border-radius: 4px; padding: 10px 12px; font-size: 12px; line-height: 1.65; }
+    .settings-note.ok { border-color: #b7d4c4; border-left-color: var(--green); background: var(--green-soft); color: var(--green); }
+    .checkbox-row { display: flex; align-items: center; gap: 8px; min-height: 39px; color: #514b43; font-size: 13px; }
+    .checkbox-row input { width: auto; }
+    .model-loading { color: var(--accent-dark); font-size: 12px; font-weight: 700; }
+    @media (max-width: 1080px) {
+      .main { height: auto; min-height: 100vh; overflow: visible; }
+      .agent-layout, .chat-card { min-height: 620px; }
+      .top-controls { flex-wrap: wrap; justify-content: flex-end; }
+    }
+    @media (max-width: 1080px) {
+      .shell { grid-template-columns: 190px 1fr; }
+      .main { padding: 22px; }
+      .toolbar, .toolbar.compact { grid-template-columns: 1fr 1fr; }
+      .agent-intro { flex-direction: column; }
+    }
+    @media (max-width: 760px) {
+      .shell { display: block; }
+      .sidebar { position: static; height: auto; padding: 16px; }
+      .nav { flex-direction: row; overflow-x: auto; padding-bottom: 2px; }
+      .nav button { width: auto; white-space: nowrap; }
+      .sidebar-foot { display: none; }
+      .main { padding: 18px 14px 30px; }
+      .topbar { flex-direction: column; }
+      .toolbar, .toolbar.compact { grid-template-columns: 1fr; }
+      .doc-row { align-items: flex-start; flex-wrap: wrap; }
+      .doc-main { min-width: 180px; }
+    }
+  </style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">A</div>
+      <div><div class="brand-title">合同召回台</div><div class="brand-sub">LOCAL FDE CONSOLE</div></div>
+    </div>
+    <div class="nav-label">工作窗口</div>
+    <nav class="nav" id="nav">
+      <button data-window="agent" class="active"><span class="nav-dot"></span>Agent 数字智能</button>
+      <button data-window="ingest"><span>飞书自动入库</span></button>
+      <button data-window="contracts"><span>合同库</span></button>
+      <button data-window="electronic"><span>电子单据</span></button>
+      <button data-window="payments"><span>付款信息留底</span></button>
+      <button data-window="recycle"><span>移除回收区</span></button>
+      <button data-window="audit"><span>审计</span></button>
+    </nav>
+    <div class="sidebar-foot">
+      只提供合同资料读取与召回。<br>
+      Agent 只读；不执行付款，不修改账户。
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div><h1 id="page-title">Agent 数字智能</h1><div class="page-sub" id="page-sub">1 个主 Agent + 2 个只读调查 Agent；严格按供应商隔离。</div></div>
+      <div class="top-controls">
+        <button id="feishu-status" class="pill action-pill" type="button" title="点击配置飞书提醒"><span class="dot"></span>飞书提醒</button>
+        <button id="feishu-ingest-status" class="pill action-pill warn" type="button" title="点击查看飞书收件接入"><span class="dot"></span>飞书收件</button>
+        <button id="model-status" class="pill action-pill" type="button" title="点击更换或加载模型"><span class="dot"></span>本地模型</button>
+        <select id="role" class="role-select" aria-label="原型角色">
+          <option value="finance">财务</option>
+          <option value="boss">老板</option>
+          <option value="employee">员工</option>
+        </select>
+      </div>
+    </header>
+
+    <div id="employee-block" class="employee-block hidden">
+      员工只能通过飞书提交文件，系统会自动入库。员工不能查看、搜索、移除或恢复项目内容。
+    </div>
+
+    <section id="agent-view" class="agent-layout">
+      <div class="chat-card">
+        <div class="chat-head"><strong>主 Agent 会话</strong><span class="chat-state" id="chat-state">自由对话 · 业务查询严格按供应商隔离 · 只读</span></div>
+        <div class="messages" id="messages"></div>
+        <div class="composer">
+          <textarea id="chat-input" rows="1" placeholder="直接输入问题，例如：查一下某供应商最近的合同、缺什么材料，或者随便聊"></textarea>
+          <button id="send-button" class="btn primary">发送</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="window-view" class="window-view hidden"></section>
+  </main>
+</div>
+<div id="settings-modal" class="modal hidden" aria-hidden="true">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-head">
+      <div><div class="modal-eyebrow">LOCAL SETTINGS</div><h3 id="settings-title">设置</h3></div>
+      <button id="settings-close" class="modal-close" type="button" aria-label="关闭设置">×</button>
+    </div>
+    <div id="settings-body" class="modal-body"></div>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script src="/static/vendor/gsap.min.js"></script>
+<script>
+  const LABELS = {contract:"采购合同", purchase_order:"采购订单", invoice:"增值税发票", payment_receipt:"付款电子回单"};
+  const PAGE_INFO = {
+    agent: ["Agent 数字智能", "1 个主 Agent + 2 个只读调查 Agent；严格按供应商隔离。"],
+    ingest: ["飞书自动入库", "文件自动进入正式库，不产生草稿；管理员只保留移除操作。"],
+    contracts: ["合同库", "先选择供应商，再查看合同、版本与缺失材料。"],
+    electronic: ["电子单据", "先选择供应商，再查看采购订单与增值税发票。"],
+    payments: ["付款信息留底", "只读查看付款时间、金额、脱敏账户与电子回单。"],
+    recycle: ["移除回收区", "保留 1 个月；财务和老板可以一键恢复。"],
+    audit: ["审计", "自动记录入库、缺证、移除、恢复与账户查看。"]
+  };
+  const state = {
+    role: localStorage.getItem("recall-role") || "finance",
+    window: "agent",
+    suppliers: [],
+    messages: [],
+    revealed: {},
+    busy: false,
+    warmupStarted: false,
+    modelPollTimer: null,
+    feishuIngestConfigured: false,
+    activeSupplier: null,
+    settingsKind: null,
+    modalTimeline: null
+  };
+  const $ = (id) => document.getElementById(id);
+  const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  function motionOK() {
+    return typeof window.gsap !== "undefined" && !reducedMotion.matches;
+  }
+
+  function clearMotionProps(targets) {
+    if (typeof window.gsap !== "undefined") {
+      gsap.set(targets, {clearProps: "transform,opacity,visibility"});
+    }
+  }
+
+  function playEntrance() {
+    if (!motionOK()) return;
+    const mm = gsap.matchMedia();
+    window.__recallMotion = mm;
+    mm.add("(prefers-reduced-motion: no-preference)", () => {
+      const tl = gsap.timeline({
+        defaults: {
+          duration: .36,
+          ease: "power3.out",
+          clearProps: "transform,opacity,visibility"
+        }
+      });
+      tl.from(".brand", {autoAlpha: 0, y: -6, duration: .3})
+        .from(".nav-label", {autoAlpha: 0, x: -6, duration: .24}, "-=.18")
+        .from("#nav button", {autoAlpha: 0, x: -7, duration: .26, stagger: .025}, "-=.14")
+        .from(".sidebar-foot", {autoAlpha: 0, duration: .24}, "-=.16")
+        .from(".topbar > div:first-child", {autoAlpha: 0, y: 8, duration: .34}, "-=.24")
+        .from(".top-controls > *", {autoAlpha: 0, y: 6, duration: .26, stagger: .035}, "-=.22")
+        .from(".chat-card", {autoAlpha: 0, y: 10, duration: .4}, "-=.18")
+        .from(
+          ".chat-head, .messages .message:first-child, .composer",
+          {autoAlpha: 0, y: 7, duration: .28, stagger: .05},
+          "-=.2"
+        );
+    });
+  }
+
+  function toast(message) {
+    const node = $("toast");
+    node.textContent = message;
+    node.classList.add("show");
+    clearTimeout(window.__toastTimer);
+    if (motionOK()) {
+      gsap.killTweensOf(node);
+      gsap.set(node, {clearProps: "transform,opacity,visibility"});
+      gsap.fromTo(node, {autoAlpha: 0, y: 9}, {autoAlpha: 1, y: 0, duration: .24, ease: "power2.out"});
+      window.__toastTimer = setTimeout(() => {
+        gsap.to(node, {
+          autoAlpha: 0,
+          y: 6,
+          duration: .18,
+          ease: "power1.in",
+          onComplete: () => {
+            node.classList.remove("show");
+            clearMotionProps(node);
+          }
+        });
+      }, 3200);
+    } else {
+      window.__toastTimer = setTimeout(() => node.classList.remove("show"), 3600);
+    }
+  }
+
+  async function api(path, options = {}) {
+    const headers = new Headers(options.headers || {});
+    headers.set("X-Recall-Role", state.role);
+    if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+    const response = await fetch(path, {...options, headers});
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || `请求失败 (${response.status})`);
+    return data;
+  }
+
+  function employeeBlocked() { return state.role === "employee"; }
+
+  function setStatus(id, text, ok) {
+    const node = $(id);
+    const changed = node.dataset.statusText !== text;
+    node.innerHTML = `<span class="dot"></span>${esc(text)}`;
+    node.dataset.statusText = text;
+    node.classList.toggle("warn", !ok);
+    if (changed && motionOK()) {
+      gsap.fromTo(
+        node,
+        {autoAlpha: .68},
+        {autoAlpha: 1, duration: .22, ease: "power1.out", clearProps: "opacity,visibility"}
+      );
+    }
+  }
+
+  function shortModelName(modelId) {
+    const value = String(modelId || "本地模型").split("/").filter(Boolean);
+    return value[value.length - 1] || "本地模型";
+  }
+
+  async function loadSystemStatus() {
+    try {
+      const health = await fetch("/api/health").then((r) => r.json());
+      setStatus("feishu-status", health.feishu_configured ? "飞书提醒已配置" : "飞书提醒未配置", !!health.feishu_configured);
+    } catch { setStatus("feishu-status", "飞书状态未知", false); }
+    if (employeeBlocked()) return;
+    try {
+      const status = await api("/api/recall/agent/status");
+      const model = status.model || {};
+      state.feishuIngestConfigured = !!status.feishu_ingest_configured;
+      const ingestText = state.feishuIngestConfigured
+        ? "飞书收件已接入"
+        : (status.feishu_ingest_credentials_saved ? "飞书收件凭据已存" : "飞书收件未接入");
+      setStatus(
+        "feishu-ingest-status",
+        ingestText,
+        state.feishuIngestConfigured
+      );
+      const modelLabel = shortModelName(model.model_id);
+      if (model.loaded) {
+        setStatus("model-status", `${modelLabel} 已加载`, true);
+        $("chat-state").textContent = `自由对话 · 已加载 ${modelLabel} · 业务查询按供应商隔离`;
+        if (state.modelPollTimer) { clearInterval(state.modelPollTimer); state.modelPollTimer = null; }
+      } else if (model.last_error) {
+        setStatus("model-status", "模型加载失败", false);
+        $("chat-state").textContent = "本地模型加载失败，点击模型状态查看错误";
+        if (state.modelPollTimer) { clearInterval(state.modelPollTimer); state.modelPollTimer = null; }
+      } else if (!model.model_path_exists) {
+        setStatus("model-status", "模型权重缺失", false);
+      } else if (status.use_model) {
+        setStatus("model-status", `${modelLabel} 启动中`, false);
+        $("chat-state").textContent = `自由对话 · ${modelLabel} 首次加载需要一些时间`;
+        if (!state.warmupStarted) startWarmup();
+        if (!state.modelPollTimer) state.modelPollTimer = setInterval(loadSystemStatus, 3000);
+      } else {
+        setStatus("model-status", `${modelLabel} 已配置`, true);
+      }
+    } catch { /* employee role */ }
+  }
+
+  async function startWarmup() {
+    state.warmupStarted = true;
+    try {
+      await api("/api/recall/agent/warmup", {method: "POST"});
+      await loadSystemStatus();
+    } catch (error) {
+      state.warmupStarted = false;
+      $("chat-state").textContent = `本地模型启动失败：${error.message}`;
+      toast(`本地模型启动失败：${error.message}`);
+    }
+  }
+
+  async function loadSuppliers() {
+    if (employeeBlocked()) return;
+    const data = await api("/api/recall/suppliers");
+    state.suppliers = data.items || [];
+  }
+
+  function initialGreeting() {
+    return "你好，我是本地合同召回助手。日常问题、分析问题都可以直接聊；查合同、电子单据、付款留底、合作次数和缺失材料时，直接说出供应商名称即可。\n\n我只能读取和解释，不能移除、恢复、修改账户或执行付款。";
+  }
+
+  function resetChat() {
+    state.activeSupplier = null;
+    state.messages = [{role:"assistant", greeting:true, text: initialGreeting(), trace:[], sections:{}, reminder_results:[]}];
+    renderChat();
+  }
+
+  function renderTrace(trace) {
+    if (!trace || !trace.length) return "";
+    return `<div class="trace-row">${trace.map((item) => `<span class="trace-chip">${esc(item.agent)} · ${esc(item.action)}${item.count == null ? "" : ` · ${item.count}`}</span>`).join("")}</div>`;
+  }
+
+  function renderDocActions(doc) {
+    const isPayment = doc.document_type === "payment_receipt";
+    const hasAccount = isPayment && (doc.payer_account || doc.payee_account);
+    const canManage = ["finance", "boss"].includes(state.role);
+    return `<div class="message-card-actions">
+      <button class="btn small" data-action="open-pdf" data-id="${doc.id}">查看 PDF</button>
+      ${hasAccount ? `<button class="btn small" data-action="reveal-inline" data-id="${doc.id}">查看完整账户</button>` : ""}
+      ${canManage ? `<button class="btn small danger" data-action="remove" data-id="${doc.id}">移除</button>` : ""}
+    </div>`;
+  }
+
+  function renderMessageDoc(doc, context = {}) {
+    const duplicate = doc.duplicate_of_document_id ? `<span class="badge duplicate">重复凭证</span>` : "";
+    const meta = [];
+    if (doc.product_model) meta.push(`型号 ${doc.product_model}`);
+    if (doc.amount != null) meta.push(`金额 ¥${Number(doc.amount).toLocaleString("zh-CN", {minimumFractionDigits: 2})}`);
+    if (doc.payment_date) meta.push(`付款 ${doc.payment_date}`);
+    if (doc.purchase_date) meta.push(`采购 ${doc.purchase_date}`);
+    if (doc.payer_account) meta.push(`付款方 ${doc.payer_account}`);
+    if (doc.payee_account) meta.push(`收款方 ${doc.payee_account}`);
+    return `<div class="message-doc" data-doc-card="${doc.id}">
+      <div class="doc-row">
+        <div class="doc-type">${esc(LABELS[doc.document_type] || doc.document_type)}</div>
+        <div class="doc-main"><div class="doc-name">${esc(doc.filename)} ${duplicate}</div><div class="doc-sub">${esc(meta.join(" · ") || context.title || "")}</div></div>
+        ${renderDocActions(doc)}
+      </div>
+      <div class="account-slot" data-account-slot="${doc.id}"></div>
+    </div>`;
+  }
+
+  function renderAssistantSections(sections, reminderResults) {
+    const chunks = [];
+    const projects = sections.projects || [];
+    if (projects.length) {
+      chunks.push(`<div><div class="section-title">合作项目</div>${projects.map((project) => {
+        const missing = project.missing_types || [];
+        return `<div class="message-card"><div class="message-card-head"><div><div class="message-card-title">采购项目 #${project.id}</div><div class="message-card-sub">${esc([project.product_model || "型号未识别", project.purchase_date || "采购时间未识别", project.payment_date ? `付款 ${project.payment_date}` : "无付款电子回单留底", project.status === "complete" ? "完整" : "材料不完整"].join(" · "))}</div></div><span class="badge ${project.status === "complete" ? "complete" : "incomplete"}">${project.status === "complete" ? "完整项目" : "材料不完整"}</span></div>${missing.length ? `<div class="missing-strip" style="margin-top:9px">${missing.map((kind) => `<span class="missing-tag">缺 ${esc(LABELS[kind] || kind)}</span>`).join("")}</div>` : ""}</div>`;
+      }).join("")}</div>`);
+    }
+    const contracts = sections.contracts || [];
+    if (contracts.length) chunks.push(`<div><div class="section-title">合同资料</div>${contracts.map((doc) => renderMessageDoc(doc)).join("")}</div>`);
+    const electronic = sections.electronic_documents || [];
+    if (electronic.length) chunks.push(`<div><div class="section-title">电子单据</div>${electronic.map((doc) => renderMessageDoc(doc)).join("")}</div>`);
+    const missing = sections.missing_evidence || [];
+    if (missing.length) {
+      chunks.push(`<div><div class="section-title">缺失材料</div>${missing.map((item) => `<div class="missing-strip"><strong>项目 #${item.project_id}</strong> · ${esc((item.missing_labels || item.missing_types || []).join("、"))}</div>`).join("")}</div>`);
+    }
+    if ((reminderResults || []).length) {
+      const sent = reminderResults.filter((item) => item.status === "sent").length;
+      const dedup = reminderResults.filter((item) => item.status === "deduplicated").length;
+      const failed = reminderResults.filter((item) => item.status === "failed").length;
+      chunks.push(`<div class="message-card-sub">飞书提醒：已发送 ${sent} · 24小时去重 ${dedup} · 失败 ${failed}</div>`);
+    }
+    return chunks.length ? `<div class="answer-sections">${chunks.join("")}</div>` : "";
+  }
+
+  function renderChat(animateCount = 0) {
+    const box = $("messages");
+    box.innerHTML = state.messages.map((message) => {
+      if (message.role === "user") {
+        return `<div class="message user"><div class="avatar">你</div><div class="bubble"><p>${esc(message.text)}</p></div></div>`;
+      }
+      if (message.pending) {
+        return `<div class="message assistant"><div class="avatar">A</div><div class="bubble"><div class="thinking"><span class="thinking-dot"></span>${esc(message.text || "主 Agent 正在调度两个只读子 Agent…")}</div></div></div>`;
+      }
+      const sections = message.sections || {};
+      const suggested = (message.suggested || []).length
+        ? `<div class="suggested-row">${message.suggested.map((name) => `<button class="suggested-chip" type="button" data-suggested-supplier="${esc(name)}">${esc(name)}</button>`).join("")}</div>`
+        : "";
+      return `<div class="message assistant"><div class="avatar">A</div><div class="bubble"><p>${esc(message.text || "")}</p>${suggested}${renderTrace(message.trace)}${renderAssistantSections(sections, message.reminder_results)}</div></div>`;
+    }).join("");
+    box.scrollTop = box.scrollHeight;
+    if (animateCount > 0 && motionOK()) {
+      const nodes = Array.from(box.querySelectorAll(".message")).slice(-animateCount);
+      if (nodes.length) {
+        gsap.fromTo(
+          nodes,
+          {autoAlpha: 0, y: 10},
+          {
+            autoAlpha: 1,
+            y: 0,
+            duration: .28,
+            stagger: .045,
+            ease: "power2.out",
+            clearProps: "transform,opacity,visibility"
+          }
+        );
+      }
+    }
+  }
+
+  async function sendChat(textOverride = null) {
+    if (employeeBlocked() || state.busy) return;
+    const input = $("chat-input");
+    const text = String(textOverride ?? input.value).trim();
+    if (!text) return;
+    if (!textOverride) input.value = "";
+    const history = state.messages
+      .filter((message) => !message.greeting && !message.pending && ["user", "assistant"].includes(message.role) && message.text)
+      .slice(-10)
+      .map((message) => ({role: message.role, content: message.text}));
+    state.busy = true;
+    $("send-button").disabled = true;
+    state.messages.push({role:"user", text});
+    const pending = {role:"assistant", pending:true, text:"主 Agent 正在理解问题并读取所需信息…"};
+    state.messages.push(pending);
+    renderChat(2);
+    try {
+      const data = await api("/api/recall/agent/chat", {
+        method:"POST",
+        body: JSON.stringify({
+          message:text,
+          supplier_name: state.activeSupplier,
+          history
+        })
+      });
+      pending.pending = false;
+      pending.text = data.answer || data.message || "";
+      pending.trace = data.trace || [];
+      pending.sections = data.sections || {};
+      pending.reminder_results = data.reminder_results || [];
+      if (data.supplier_name) state.activeSupplier = data.supplier_name;
+      if (data.suggested_suppliers && data.suggested_suppliers.length) {
+        pending.suggested = data.suggested_suppliers;
+      }
+    } catch (error) {
+      pending.pending = false;
+      pending.text = `查询失败：${error.message}`;
+      pending.trace = [];
+      pending.sections = {};
+    } finally {
+      state.busy = false;
+      $("send-button").disabled = false;
+      renderChat(1);
+      await loadSuppliers();
+    }
+  }
+
+  function supplierOptions(selected = "") {
+    return state.suppliers.map((item) => `<option value="${esc(item.supplier_name)}" ${item.supplier_name === selected ? "selected" : ""}>${esc(item.supplier_name)}</option>`).join("");
+  }
+
+  function currentSupplier() {
+    return state.suppliers[0]?.supplier_name || "";
+  }
+
+  function setWindow(name) {
+    state.window = name;
+    document.querySelectorAll("#nav button").forEach((button) => button.classList.toggle("active", button.dataset.window === name));
+    $("page-title").textContent = PAGE_INFO[name][0];
+    $("page-sub").textContent = PAGE_INFO[name][1];
+    if (employeeBlocked()) {
+      $("agent-view").classList.add("hidden");
+      $("window-view").classList.add("hidden");
+      $("employee-block").classList.remove("hidden");
+      return;
+    }
+    $("employee-block").classList.add("hidden");
+    if (name === "agent") {
+      $("agent-view").classList.remove("hidden");
+      $("window-view").classList.add("hidden");
+    } else {
+      $("agent-view").classList.add("hidden");
+      $("window-view").classList.remove("hidden");
+      loadWindow(name);
+    }
+  }
+
+  async function handleWindowAction(action, id) {
+    if (action === "open-pdf") {
+      try {
+        const response = await fetch(`/api/recall/documents/${id}/file`, {headers: {"X-Recall-Role": state.role}});
+        if (!response.ok) throw new Error("PDF 文件不存在或当前角色无权访问");
+        window.open(URL.createObjectURL(await response.blob()), "_blank", "noopener");
+      } catch (error) { toast(error.message); }
+      return;
+    }
+    if (action === "reveal" || action === "reveal-inline") {
+      try {
+        const data = await api(`/api/recall/documents/${id}/reveal-account`, {method:"POST", body:JSON.stringify({action:"view"})});
+        const slot = document.querySelector(`[data-account-slot="${id}"]`);
+        const html = `<div class="account-reveal"><span>付款方：${esc(data.payer_account || "未识别")}<br>收款方：${esc(data.payee_account || "未识别")}</span><button class="btn small" data-action="copy" data-id="${id}">复制</button></div>`;
+        if (slot) slot.innerHTML = html;
+        else toast(`付款方：${data.payer_account || "未识别"}，收款方：${data.payee_account || "未识别"}`);
+      } catch (error) { toast(error.message); }
+      return;
+    }
+    if (action === "copy") {
+      try {
+        const data = await api(`/api/recall/documents/${id}/reveal-account`, {method:"POST", body:JSON.stringify({action:"copy"})});
+        await navigator.clipboard.writeText(`付款方: ${data.payer_account || ""}\n收款方: ${data.payee_account || ""}`);
+        toast("账户已复制，审计已记录");
+      } catch (error) { toast(error.message); }
+      return;
+    }
+    if (action === "remove") {
+      try {
+        await api(`/api/recall/documents/${id}/remove`, {method:"POST", body:JSON.stringify({reason:"界面移除"})});
+        toast("已移除并进入回收区");
+        await refreshCurrentWindow();
+      } catch (error) { toast(error.message); }
+      return;
+    }
+    if (action === "restore") {
+      try {
+        await api(`/api/recall/documents/${id}/restore`, {method:"POST"});
+        toast("已恢复到正式库");
+        await refreshCurrentWindow();
+      } catch (error) { toast(error.message); }
+    }
+  }
+
+  async function refreshCurrentWindow() {
+    if (state.window === "agent") {
+      await loadSuppliers();
+      if (state.messages.length) {
+        const lastUser = [...state.messages].reverse().find((item) => item.role === "user");
+        if (lastUser) await sendChat(lastUser.text);
+      }
+    } else {
+      await loadWindow(state.window);
+    }
+  }
+
+  function renderWindowDoc(doc, options = {}) {
+    const duplicate = doc.duplicate_of_document_id ? `<span class="badge duplicate">重复凭证</span>` : "";
+    const meta = [];
+    if (options.recycle) {
+      meta.push(`移除 ${doc.removed_at || "未知"}`, `保留到 ${doc.recycle_until || "未知"}`);
+    }
+    if (doc.product_model) meta.push(`型号 ${doc.product_model}`);
+    if (doc.amount != null) meta.push(`金额 ¥${Number(doc.amount).toLocaleString("zh-CN", {minimumFractionDigits: 2})}`);
+    if (doc.purchase_date) meta.push(`采购 ${doc.purchase_date}`);
+    if (doc.payment_date) meta.push(`付款 ${doc.payment_date}`);
+    if (doc.payer_account) meta.push(`付款方 ${doc.payer_account}`);
+    if (doc.payee_account) meta.push(`收款方 ${doc.payee_account}`);
+    const canManage = ["finance", "boss"].includes(state.role);
+    const isRecycle = options.recycle;
+    return `<div class="data-card" data-doc-card="${doc.id}">
+      <div class="data-head"><div><div class="data-title">${esc(LABELS[doc.document_type] || doc.document_type)} · ${esc(doc.filename)} ${duplicate}</div><div class="data-sub">${esc(meta.join(" · ") || (isRecycle ? `移除 ${doc.removed_at} · 保留到 ${doc.recycle_until}` : ""))}</div></div><div class="data-actions">
+        <button class="btn small" data-action="open-pdf" data-id="${doc.id}">查看 PDF</button>
+        ${!isRecycle && doc.document_type === "payment_receipt" && (doc.payer_account || doc.payee_account) ? `<button class="btn small" data-action="reveal" data-id="${doc.id}">查看完整账户</button>` : ""}
+        ${!isRecycle && canManage ? `<button class="btn small danger" data-action="remove" data-id="${doc.id}">移除</button>` : ""}
+        ${isRecycle && canManage ? `<button class="btn small" data-action="restore" data-id="${doc.id}">恢复</button>` : ""}
+      </div></div><div class="account-slot" data-account-slot="${doc.id}"></div>
+    </div>`;
+  }
+
+  async function loadWindow(name) {
+    const container = $("window-view");
+    const ingestNotice = name === "ingest" && !state.feishuIngestConfigured
+      ? `<div class="missing-strip" style="margin-bottom:12px"><strong>当前是事件回放数据。</strong> 真实飞书群自动接收尚未接入；需要企业自建应用和长连接凭据。Webhook 只负责发送提醒，不能读取群文件。</div>`
+      : "";
+    if (!state.suppliers.length && !["ingest", "recycle", "audit"].includes(name)) {
+      container.innerHTML = `<div class="empty"><strong>暂无供应商数据</strong>请先回放一条入库事件。</div>`;
+      return;
+    }
+    if (["ingest", "recycle", "audit"].includes(name)) {
+      container.innerHTML = `<div class="loading">正在读取…</div>`;
+      try {
+        const data = await api(`/api/recall/windows/${name}`);
+        const items = data.items || [];
+        if (!items.length) { container.innerHTML = `${ingestNotice}<div class="empty"><strong>${name === "recycle" ? "回收区为空" : name === "audit" ? "暂无召回审计" : "暂无入库记录"}</strong>${name === "recycle" ? "移除后的文件会出现在这里，财务和老板可以恢复。" : "新活动会自动出现在这里。"}</div>`; return; }
+        if (name === "audit") {
+          container.innerHTML = items.map((item) => `<div class="data-card"><div class="data-head"><div><div class="data-title">${esc(item.event_type)}</div><div class="data-sub">${esc(item.actor)} · ${esc(item.created_at)}</div></div><div class="mono data-sub">#${item.id}</div></div><div class="data-sub mono" style="margin-top:8px">${esc(JSON.stringify(item.detail || {}))}</div></div>`).join("");
+        } else if (name === "recycle") {
+          container.innerHTML = `<div class="summary-strip"><div class="summary-pill"><div class="k">回收区文件</div><div class="v">${items.length}</div></div><div class="summary-pill"><div class="k">恢复权限</div><div class="v" style="font-size:14px">财务 / 老板</div></div></div>${items.map((doc) => renderWindowDoc(doc, {recycle:true})).join("")}`;
+        } else {
+          container.innerHTML = ingestNotice + items.map((doc) => renderWindowDoc(doc)).join("");
+        }
+      } catch (error) { container.innerHTML = `<div class="empty"><strong>加载失败</strong>${esc(error.message)}</div>`; }
+      return;
+    }
+    const selected = localStorage.getItem(`supplier:${name}`) || currentSupplier();
+    const fieldHtml = {
+      contracts: `<div class="toolbar"><div class="field"><label>供应商（必选）</label><select id="window-supplier">${supplierOptions(selected)}</select></div><div class="field"><label>产品型号</label><input id="window-model" placeholder="STM32F429IGT6"></div><div class="field"><label>采购日期</label><input id="window-purchase" placeholder="2026-04"></div><div></div></div>`,
+      electronic: `<div class="toolbar compact"><div class="field"><label>供应商（必选）</label><select id="window-supplier">${supplierOptions(selected)}</select></div><div class="field"><label>产品型号</label><input id="window-model" placeholder="型号"></div><div class="field"><label>采购日期</label><input id="window-purchase" placeholder="2026-04"></div></div>`,
+      payments: `<div class="toolbar compact"><div class="field"><label>供应商（必选）</label><select id="window-supplier">${supplierOptions(selected)}</select></div><div class="field"><label>付款日期</label><input id="window-payment" placeholder="2026-04"></div><div class="field"><label>付款账户关键词</label><input id="window-account" placeholder="后四位或完整号码"></div></div>`
+    }[name];
+    container.innerHTML = `${fieldHtml}<div id="window-results"><div class="loading">正在读取…</div></div>`;
+    const supplierSelect = $("window-supplier");
+    const run = async () => {
+      const supplier = supplierSelect.value;
+      if (!supplier) return;
+      localStorage.setItem(`supplier:${name}`, supplier);
+      const params = new URLSearchParams({supplier_name: supplier});
+      const model = $("window-model")?.value.trim(); if (model) params.set("product_model", model);
+      const purchase = $("window-purchase")?.value.trim(); if (purchase) params.set("purchase_date", purchase);
+      const payment = $("window-payment")?.value.trim(); if (payment) params.set("payment_date", payment);
+      const account = $("window-account")?.value.trim(); if (account) params.set("account_keyword", account);
+      const box = $("window-results");
+      box.innerHTML = `<div class="loading">正在读取…</div>`;
+      try {
+        const data = await api(`/api/recall/windows/${name}?${params.toString()}`);
+        if (!data.items?.length) { box.innerHTML = `<div class="empty"><strong>当前筛选没有结果</strong>供应商“${esc(data.supplier_name || supplier)}”下没有符合条件的记录。</div>`; return; }
+        box.innerHTML = `<div class="summary-strip"><div class="summary-pill"><div class="k">当前结果</div><div class="v">${data.items.length}</div></div><div class="summary-pill"><div class="k">供应商</div><div class="v" style="font-size:14px">${esc(data.supplier_name || supplier)}</div></div></div>${data.items.map((doc) => renderWindowDoc(doc)).join("")}`;
+      } catch (error) { box.innerHTML = `<div class="empty"><strong>加载失败</strong>${esc(error.message)}</div>`; }
+    };
+    supplierSelect.addEventListener("change", run);
+    let timer = null;
+    ["window-model", "window-purchase", "window-payment", "window-account"].forEach((id) => {
+      const el = $(id); if (!el) return;
+      el.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, 300); });
+      el.addEventListener("keydown", (event) => { if (event.key === "Enter") { clearTimeout(timer); run(); } });
+    });
+    await run();
+  }
+
+  function settingsKv(label, value) {
+    return '<div class="settings-kv"><div class="k">' + esc(label) + '</div><div class="v">' + esc(value) + '</div></div>';
+  }
+
+  function animateSettingsContent() {
+    if (!motionOK()) return;
+    const items = $("settings-body").querySelectorAll(".settings-summary, .settings-section, .settings-note");
+    if (items.length) {
+      gsap.fromTo(
+        items,
+        {autoAlpha: 0, y: 8},
+        {
+          autoAlpha: 1,
+          y: 0,
+          duration: .24,
+          stagger: .045,
+          ease: "power2.out",
+          clearProps: "transform,opacity,visibility"
+        }
+      );
+    }
+  }
+
+  function closeSettings() {
+    const modal = $("settings-modal");
+    if (modal.classList.contains("hidden")) {
+      state.settingsKind = null;
+      return;
+    }
+    if (state.modalTimeline) state.modalTimeline.kill();
+    const finish = () => {
+      const card = modal.querySelector(".modal-card");
+      modal.classList.add("hidden");
+      modal.setAttribute("aria-hidden", "true");
+      clearMotionProps([modal, card]);
+      state.settingsKind = null;
+    };
+    if (!motionOK()) {
+      finish();
+      return;
+    }
+    const card = modal.querySelector(".modal-card");
+    state.modalTimeline = gsap.timeline({onComplete: finish});
+    state.modalTimeline
+      .to(card, {autoAlpha: 0, y: 8, scale: .994, duration: .15, ease: "power2.in"}, 0)
+      .to(modal, {autoAlpha: 0, duration: .16, ease: "power1.in"}, 0);
+  }
+
+  async function renderReminderSettings() {
+    const body = $("settings-body");
+    body.innerHTML = '<div class="loading">正在读取飞书提醒配置…</div>';
+    try {
+      const data = await api("/api/recall/settings/feishu/reminder");
+      const sourceText = ({environment: "来自 .env", settings: "来自本地设置", none: "尚未配置"})[data.source] || data.source;
+      body.innerHTML =
+        '<div class="settings-summary">' +
+          settingsKv("当前状态", data.configured ? "已配置" : "未配置") +
+          settingsKv("配置来源", sourceText) +
+          settingsKv("当前地址（已脱敏）", data.endpoint_redacted || "未配置") +
+          settingsKv("用途", "只发送缺单提醒") +
+        '</div>' +
+        '<div class="settings-section">' +
+          '<h4>更换飞书提醒 Webhook</h4>' +
+          '<p class="settings-help">飞书提醒只负责向外发送消息，不能读取飞书群文件。新地址会保存在 D 盘本地设置中，并覆盖 .env 的默认值。</p>' +
+          '<div class="settings-form"><div class="field wide"><label>新的 Webhook URL</label><input id="reminder-webhook" type="password" autocomplete="off" placeholder="' + (data.configured ? "留空保持当前配置；输入新地址可替换" : "输入飞书机器人 Webhook URL") + '"></div></div>' +
+          '<div class="settings-actions">' +
+            '<button id="save-reminder" class="btn primary" type="button">保存 Webhook</button>' +
+            '<button id="test-reminder" class="btn" type="button">发送测试消息</button>' +
+            '<button id="clear-reminder" class="btn danger" type="button">切换为未配置</button>' +
+          '</div>' +
+          '<div id="reminder-result" class="settings-help" style="margin-top:10px"></div>' +
+        '</div>';
+      $("save-reminder").addEventListener("click", async () => {
+        const value = $("reminder-webhook").value.trim();
+        if (!value) { toast("请输入新的 Webhook 地址"); return; }
+        try {
+          await api("/api/recall/settings/feishu/reminder", {method:"PUT", body:JSON.stringify({webhook_url:value})});
+          toast("飞书提醒 Webhook 已替换");
+          await loadSystemStatus();
+          await renderReminderSettings();
+        } catch (error) { toast(error.message); }
+      });
+      $("test-reminder").addEventListener("click", async () => {
+        const button = $("test-reminder");
+        button.disabled = true;
+        $("reminder-result").textContent = "正在发送测试消息…";
+        try {
+          const result = await api("/api/recall/settings/feishu/reminder/test", {method:"POST"});
+          $("reminder-result").textContent = result.status === "sent" ? "测试消息已发送，请到飞书群查看。" : ("测试未成功：" + (result.detail || result.status));
+          toast(result.status === "sent" ? "飞书测试消息已发送" : "飞书测试未成功");
+        } catch (error) { $("reminder-result").textContent = error.message; }
+        finally { button.disabled = false; }
+      });
+      $("clear-reminder").addEventListener("click", async () => {
+        try {
+          await api("/api/recall/settings/feishu/reminder", {method:"DELETE"});
+          toast("已切换为未配置");
+          await loadSystemStatus();
+          await renderReminderSettings();
+        } catch (error) { toast(error.message); }
+      });
+    } catch (error) {
+      body.innerHTML = '<div class="empty"><strong>读取失败</strong>' + esc(error.message) + '</div>';
+    }
+  }
+
+  async function renderIngestSettings() {
+    const body = $("settings-body");
+    body.innerHTML = '<div class="loading">正在读取飞书收件接入配置…</div>';
+    try {
+      const data = await api("/api/recall/settings/feishu/ingest");
+      const present = data.fields_present || {};
+      const noteClass = data.connected ? "settings-note ok" : "settings-note";
+      const placeholder = (key) => present[key] ? "已保存，留空保持不变" : "请输入";
+      body.innerHTML =
+        '<div class="settings-note ' + (data.connected ? 'ok' : '') + '">' + esc(data.detail || "") + '</div>' +
+        '<div class="settings-summary" style="margin-top:14px">' +
+          settingsKv("收件连接", data.connected ? "已接入" : "未接入") +
+          settingsKv("凭据状态", data.credentials_saved ? "核心凭据已保存" : "核心凭据缺失") +
+          settingsKv("App ID", present.app_id ? "已保存" : "未提供") +
+          settingsKv("App Secret", present.app_secret ? "已保存" : "未提供") +
+        '</div>' +
+        '<div class="settings-section">' +
+          '<h4>企业自建应用凭据</h4>' +
+          '<p class="settings-help">这些字段只保存在 D 盘本地。保存凭据后，页面仍会如实显示“收件未接入”，因为企业飞书长连接客户端还没有安装和验证。</p>' +
+          '<div class="settings-form">' +
+            '<div class="field"><label>App ID</label><input id="ingest-app-id" autocomplete="off" placeholder="' + placeholder("app_id") + '"></div>' +
+            '<div class="field"><label>App Secret</label><input id="ingest-app-secret" type="password" autocomplete="off" placeholder="' + placeholder("app_secret") + '"></div>' +
+            '<div class="field"><label>Verification Token</label><input id="ingest-verify-token" type="password" autocomplete="off" placeholder="' + placeholder("verify_token") + '"></div>' +
+            '<div class="field"><label>Encrypt Key</label><input id="ingest-encrypt-key" type="password" autocomplete="off" placeholder="' + placeholder("encrypt_key") + '"></div>' +
+            '<div class="field"><label>机器人名称</label><input id="ingest-bot-name" autocomplete="off" placeholder="' + placeholder("bot_name") + '"></div>' +
+            '<div class="field"><label>内部群 Chat ID</label><input id="ingest-source-chat-id" autocomplete="off" placeholder="' + placeholder("source_chat_id") + '"></div>' +
+          '</div>' +
+          '<div class="settings-actions">' +
+            '<button id="save-ingest" class="btn primary" type="button">保存凭据</button>' +
+            '<button id="check-ingest" class="btn" type="button">检查接入状态</button>' +
+          '</div>' +
+          '<div id="ingest-result" class="settings-help" style="margin-top:10px"></div>' +
+        '</div>';
+      const fieldMap = {
+        app_id: "ingest-app-id",
+        app_secret: "ingest-app-secret",
+        verify_token: "ingest-verify-token",
+        encrypt_key: "ingest-encrypt-key",
+        bot_name: "ingest-bot-name",
+        source_chat_id: "ingest-source-chat-id"
+      };
+      $("save-ingest").addEventListener("click", async () => {
+        const payload = {};
+        Object.entries(fieldMap).forEach(([key, id]) => {
+          const value = $(id).value.trim();
+          if (value) payload[key] = value;
+        });
+        if (!Object.keys(payload).length) { toast("请至少填写一个新字段"); return; }
+        try {
+          await api("/api/recall/settings/feishu/ingest", {method:"PUT", body:JSON.stringify(payload)});
+          toast("飞书收件凭据已保存到本地");
+          await loadSystemStatus();
+          await renderIngestSettings();
+        } catch (error) { toast(error.message); }
+      });
+      $("check-ingest").addEventListener("click", async () => {
+        try {
+          const result = await api("/api/recall/settings/feishu/ingest/check", {method:"POST"});
+          $("ingest-result").textContent = result.detail || "";
+          toast(result.connected ? "飞书收件已接入" : "飞书收件尚未接入");
+        } catch (error) { $("ingest-result").textContent = error.message; }
+      });
+    } catch (error) {
+      body.innerHTML = '<div class="empty"><strong>读取失败</strong>' + esc(error.message) + '</div>';
+    }
+  }
+
+  async function renderModelSettings() {
+    const body = $("settings-body");
+    body.innerHTML = '<div class="loading">正在读取本地模型配置…</div>';
+    try {
+      const data = await api("/api/recall/settings/model");
+      const current = data.current || {};
+      const configured = data.configured || {};
+      const available = data.available || [];
+      const options = available.map((item, index) => {
+        const selected = item.model_path === configured.model_path ? " selected" : "";
+        return '<option value="' + index + '"' + selected + '>' + esc(item.model_id) + ' · ' + esc(item.display_path || item.model_path) + (item.ready ? '' : ' · 缺少配置') + '</option>';
+      }).join("");
+      const errorNote = current.last_error
+        ? '<div class="settings-note" style="margin-bottom:14px">最近错误：' + esc(current.last_error) + '</div>'
+        : '';
+      body.innerHTML =
+        '<div class="settings-summary">' +
+          settingsKv("加载状态", current.loaded ? "已加载" : "未加载") +
+          settingsKv("当前模型", current.model_id || configured.model_id || "未配置") +
+          settingsKv("推理量化", current.load_4bit ? "4-bit" : "未启用 4-bit") +
+          settingsKv("加载耗时", current.load_seconds == null ? "-" : current.load_seconds + " 秒") +
+          settingsKv("本地路径", current.model_path || configured.model_path || "-") +
+          settingsKv("峰值显存", current.peak_gpu_mb == null ? "-" : current.peak_gpu_mb + " MB") +
+        '</div>' +
+        errorNote +
+        '<div class="settings-section">' +
+          '<h4>选择本地已安装模型</h4>' +
+          '<p class="settings-help">模型配置会保存到 D 盘；以后接入新模型时直接选择目录或填写路径，不需要改页面代码。</p>' +
+          '<div class="field"><label>已发现的本地权重目录</label><select id="model-option"><option value="">手动填写</option>' + options + '</select></div>' +
+          '<div class="settings-form" style="margin-top:11px">' +
+            '<div class="field"><label>模型 ID</label><input id="model-id-input" value="' + esc(configured.model_id || current.model_id || "") + '" autocomplete="off" placeholder="例如 Qwen/Qwen3-VL-4B-Instruct"></div>' +
+            '<div class="field"><label>本地权重路径</label><input id="model-path-input" value="' + esc(configured.model_path || current.model_path || "") + '" autocomplete="off" placeholder="/mnt/d/models/模型目录 或 D:\\models\\模型目录"></div>' +
+            '<div class="field wide"><label class="checkbox-row"><input id="model-load-4bit" type="checkbox" ' + (configured.load_4bit ? "checked" : "") + '> 使用 4-bit（bitsandbytes）节省显存</label></div>' +
+          '</div>' +
+          '<div class="settings-actions">' +
+            '<button id="save-model" class="btn primary" type="button">保存并加载模型</button>' +
+            '<button id="reload-model" class="btn" type="button">重新加载当前模型</button>' +
+            '<span id="model-loading" class="model-loading"></span>' +
+          '</div>' +
+        '</div>';
+      $("model-option").addEventListener("change", (event) => {
+        const index = Number(event.target.value);
+        if (event.target.value === "" || !available[index]) return;
+        const item = available[index];
+        $("model-id-input").value = item.model_id;
+        $("model-path-input").value = item.model_path;
+      });
+      $("save-model").addEventListener("click", async () => {
+        const modelId = $("model-id-input").value.trim();
+        const modelPath = $("model-path-input").value.trim();
+        if (!modelId || !modelPath) { toast("请填写模型 ID 和本地权重路径"); return; }
+        const buttons = [$("save-model"), $("reload-model")];
+        buttons.forEach((button) => button.disabled = true);
+        $("model-loading").textContent = "正在保存并加载模型，首次可能需要约 100 秒…";
+        try {
+          const result = await api("/api/recall/settings/model", {
+            method:"POST",
+            body:JSON.stringify({
+              model_id:modelId,
+              model_path:modelPath,
+              load_4bit:$("model-load-4bit").checked,
+              reload:true
+            })
+          });
+          toast(result.status === "ready" ? "模型已切换并加载" : ("模型加载失败：" + (result.detail || "")));
+          await loadSystemStatus();
+          await renderModelSettings();
+        } catch (error) {
+          $("model-loading").textContent = error.message;
+          toast(error.message);
+        } finally {
+          buttons.forEach((button) => button.disabled = false);
+        }
+      });
+      $("reload-model").addEventListener("click", async () => {
+        const buttons = [$("save-model"), $("reload-model")];
+        buttons.forEach((button) => button.disabled = true);
+        $("model-loading").textContent = "正在重新加载当前模型…";
+        try {
+          const result = await api("/api/recall/settings/model/reload", {method:"POST"});
+          toast(result.status === "ready" ? "当前模型已重新加载" : ("模型加载失败：" + (result.detail || "")));
+          await loadSystemStatus();
+          await renderModelSettings();
+        } catch (error) {
+          $("model-loading").textContent = error.message;
+          toast(error.message);
+        } finally {
+          buttons.forEach((button) => button.disabled = false);
+        }
+      });
+    } catch (error) {
+      body.innerHTML = '<div class="empty"><strong>读取失败</strong>' + esc(error.message) + '</div>';
+    }
+  }
+
+  async function openSettings(kind) {
+    if (employeeBlocked()) { toast("只有财务和老板可以查看和修改设置"); return; }
+    const modal = $("settings-modal");
+    const card = modal.querySelector(".modal-card");
+    if (state.modalTimeline) state.modalTimeline.kill();
+    clearMotionProps([modal, card]);
+    state.settingsKind = kind;
+    const titles = {reminder: "飞书提醒设置", ingest: "飞书收件接入", model: "本地模型管理"};
+    $("settings-title").textContent = titles[kind] || "设置";
+    $("settings-body").innerHTML = '<div class="loading">正在读取…</div>';
+    modal.classList.remove("hidden");
+    modal.setAttribute("aria-hidden", "false");
+    if (motionOK()) {
+      state.modalTimeline = gsap.timeline({defaults: {ease: "power3.out"}});
+      state.modalTimeline
+        .fromTo(modal, {autoAlpha: 0}, {autoAlpha: 1, duration: .18}, 0)
+        .fromTo(
+          card,
+          {autoAlpha: 0, y: 14, scale: .992},
+          {autoAlpha: 1, y: 0, scale: 1, duration: .32, clearProps: "transform,opacity,visibility"},
+          .02
+        );
+    }
+    if (kind === "reminder") await renderReminderSettings();
+    else if (kind === "ingest") await renderIngestSettings();
+    else await renderModelSettings();
+    animateSettingsContent();
+  }
+
+  document.addEventListener("click", async (event) => {
+    const nav = event.target.closest("#nav button");
+    if (nav) { setWindow(nav.dataset.window); return; }
+    const suggested = event.target.closest("[data-suggested-supplier]");
+    if (suggested) {
+      state.activeSupplier = suggested.dataset.suggestedSupplier;
+      await sendChat(`查一下${suggested.dataset.suggestedSupplier}的合作次数、合同和缺失电子单据`);
+      return;
+    }
+    const action = event.target.closest("[data-action]");
+    if (!action) return;
+    await handleWindowAction(action.dataset.action, Number(action.dataset.id));
+  });
+
+  $("send-button").addEventListener("click", () => sendChat());
+  $("chat-input").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendChat(); }
+  });
+  $("feishu-status").addEventListener("click", () => openSettings("reminder"));
+  $("feishu-ingest-status").addEventListener("click", () => openSettings("ingest"));
+  $("model-status").addEventListener("click", () => openSettings("model"));
+  $("settings-close").addEventListener("click", closeSettings);
+  $("settings-modal").addEventListener("click", (event) => {
+    if (event.target === $("settings-modal")) closeSettings();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !$("settings-modal").classList.contains("hidden")) closeSettings();
+  });
+  $("role").addEventListener("change", async (event) => {
+    state.role = event.target.value;
+    localStorage.setItem("recall-role", state.role);
+    closeSettings();
+    state.messages = [];
+    await loadSystemStatus();
+    if (employeeBlocked()) { setWindow(state.window); return; }
+    await loadSuppliers();
+    resetChat();
+    setWindow(state.window);
+  });
+
+  (async () => {
+    $("role").value = state.role;
+    await loadSystemStatus();
+    if (!employeeBlocked()) await loadSuppliers();
+    resetChat();
+    setWindow("agent");
+    playEntrance();
+  })();
+</script>
+</body>
+</html>
