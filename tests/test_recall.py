@@ -725,22 +725,27 @@ class RecallApiPrototypeTests(unittest.TestCase):
             "/api/recall/settings/model", headers={"X-Recall-Role": "finance"}
         )
         self.assertEqual(model.status_code, 200, model.text)
-        model_data = model.json()
-        configured = model_data["configured"]
-        self.assertTrue(model_data["available"])
+        fake_model = TEST_DATA / "fake-model"
+        fake_model.mkdir(parents=True, exist_ok=True)
+        (fake_model / "config.json").write_text("{}", encoding="utf-8")
 
         configured_response = self.client.post(
             "/api/recall/settings/model",
             json={
-                "model_id": configured["model_id"],
-                "model_path": configured["model_path"],
-                "load_4bit": configured["load_4bit"],
+                "model_id": "test/fake-model",
+                "model_path": str(fake_model),
+                "load_4bit": True,
                 "reload": False,
             },
             headers={"X-Recall-Role": "finance"},
         )
         self.assertEqual(configured_response.status_code, 200, configured_response.text)
         self.assertEqual(configured_response.json()["status"], "configured")
+        after = self.client.get(
+            "/api/recall/settings/model", headers={"X-Recall-Role": "finance"}
+        ).json()
+        self.assertTrue(after["available"])
+        self.assertTrue(any(item["model_path"] == str(fake_model.resolve()) for item in after["available"]))
 
         reminder = self.client.get(
             "/api/recall/settings/feishu/reminder",
@@ -758,7 +763,7 @@ class RecallApiPrototypeTests(unittest.TestCase):
 
         saved_reminder = self.client.put(
             "/api/recall/settings/feishu/reminder",
-            json={"webhook_url": "https://open.feishu.cn/open-apis/bot/v2/hook/TEST-HOOK-ONLY"},
+            json={"webhook_url": "https://example.invalid/hook/TEST-HOOK-ONLY"},
             headers={"X-Recall-Role": "boss"},
         )
         self.assertEqual(saved_reminder.status_code, 200, saved_reminder.text)
