@@ -4,12 +4,12 @@ import json
 import os
 import sys
 import traceback
-from pathlib import Path
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import httpx
 
-from . import recall_agent, recall_retrieval, recall_service, recall_store
+from . import recall_retrieval, recall_service, recall_store
 from .config import DB_PATH, LOG_DIR, TENANT_ID
 from .database import connect
 
@@ -49,29 +49,19 @@ def _service_json(method: str, path: str, *, payload: dict[str, Any] | None = No
 def _database_counts() -> dict[str, Any]:
     recall_store.init_recall_db(DB_PATH)
     with connect(DB_PATH) as conn:
-        suppliers = conn.execute("SELECT COUNT(*) FROM suppliers WHERE tenant_id = ?", (TENANT_ID,)).fetchone()[0]
-        documents = conn.execute(
-            "SELECT COUNT(*) FROM ingested_documents WHERE tenant_id = ? AND removed_at IS NULL AND purged_at IS NULL",
-            (TENANT_ID,),
-        ).fetchone()[0]
-        complete = conn.execute(
-            "SELECT COUNT(*) FROM cooperation_projects WHERE tenant_id = ? AND status = 'complete'",
-            (TENANT_ID,),
-        ).fetchone()[0]
-        incomplete = conn.execute(
-            "SELECT COUNT(*) FROM cooperation_projects WHERE tenant_id = ? AND status = 'incomplete'",
-            (TENANT_ID,),
-        ).fetchone()[0]
-        evidence = conn.execute("SELECT COUNT(*) FROM recall_field_evidence").fetchone()[0]
-        audits = conn.execute("SELECT COUNT(*) FROM audit_events WHERE tenant_id = ?", (TENANT_ID,)).fetchone()[0]
-    return {
-        "suppliers": int(suppliers),
-        "active_documents": int(documents),
-        "complete_projects": int(complete),
-        "incomplete_projects": int(incomplete),
-        "field_evidence": int(evidence),
-        "audit_events": int(audits),
-    }
+        row = conn.execute(
+            """
+            SELECT
+              (SELECT COUNT(*) FROM suppliers WHERE tenant_id = ?) AS suppliers,
+              (SELECT COUNT(*) FROM ingested_documents WHERE tenant_id = ? AND removed_at IS NULL AND purged_at IS NULL) AS active_documents,
+              (SELECT COUNT(*) FROM cooperation_projects WHERE tenant_id = ? AND status = 'complete') AS complete_projects,
+              (SELECT COUNT(*) FROM cooperation_projects WHERE tenant_id = ? AND status = 'incomplete') AS incomplete_projects,
+              (SELECT COUNT(*) FROM recall_field_evidence) AS field_evidence,
+              (SELECT COUNT(*) FROM audit_events WHERE tenant_id = ?) AS audit_events
+            """,
+            (TENANT_ID,) * 5,
+        ).fetchone()
+    return {key: int(row[key]) for key in ("suppliers", "active_documents", "complete_projects", "incomplete_projects", "field_evidence", "audit_events")}
 
 
 def tool_get_pipeline_status(_: dict[str, Any]) -> dict[str, Any]:
@@ -181,98 +171,35 @@ def tool_get_document_metadata(arguments: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _schema(
+    name: str,
+    description: str,
+    properties: dict[str, Any] | None = None,
+    required: list[str] | None = None,
+) -> dict[str, Any]:
+    schema: dict[str, Any] = {
+        "name": name,
+        "description": description,
+        "inputSchema": {
+            "type": "object",
+            "properties": properties or {},
+            "additionalProperties": False,
+        },
+    }
+    if required:
+        schema["inputSchema"]["required"] = required
+    return schema
+
+
+_SUPPLIER = {"supplier_name": {"type": "string"}}
 TOOLS: list[tuple[dict[str, Any], Callable[[dict[str, Any]], dict[str, Any]]]] = [
-    (
-        {
-            "name": "get_pipeline_status",
-            "description": "只读查看本地模型、SQLite、BM25、SAG2 与台账数量状态。",
-            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-        },
-        tool_get_pipeline_status,
-    ),
-    (
-        {
-            "name": "list_suppliers",
-            "description": "只读列出入库供应商及其完整/不完整项目数量。",
-            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
-        },
-        tool_list_suppliers,
-    ),
-    (
-        {
-            "name": "get_supplier_overview",
-            "description": "按单一供应商公司名称只读召回合同、订单、发票、付款留底与缺证。",
-            "inputSchema": {
-                "type": "object",
-                "properties": {"supplier_name": {"type": "string"}},
-                "required": ["supplier_name"],
-                "additionalProperties": False,
-            },
-        },
-        tool_get_supplier_overview,
-    ),
-    (
-        {
-            "name": "search_supplier",
-            "description": "在单一供应商范围内按型号、日期、账户关键词只读筛选。",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "supplier_name": {"type": "string"},
-                    "product_model": {"type": "string"},
-                    "purchase_date": {"type": "string"},
-                    "payment_date": {"type": "string"},
-                    "account_keyword": {"type": "string"},
-                },
-                "required": ["supplier_name"],
-                "additionalProperties": False,
-            },
-        },
-        tool_search_supplier,
-    ),
-    (
-        {
-            "name": "get_missing_evidence",
-            "description": "只读列出指定供应商材料不完整项目及缺失单据类型。",
-            "inputSchema": {
-                "type": "object",
-                "properties": {"supplier_name": {"type": "string"}},
-                "required": ["supplier_name"],
-                "additionalProperties": False,
-            },
-        },
-        tool_get_missing_evidence,
-    ),
-    (
-        {
-            "name": "recall_evidence",
-            "description": "只读运行 SQLite ACL 过滤、BM25、SAG2（服务可用时）并返回证据包与引用。",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "query": {"type": "string"},
-                    "supplier_name": {"type": "string"},
-                    "use_sag2": {"type": "boolean", "default": True},
-                },
-                "required": ["query", "supplier_name"],
-                "additionalProperties": False,
-            },
-        },
-        tool_recall_evidence,
-    ),
-    (
-        {
-            "name": "get_document_metadata",
-            "description": "按文档 ID 只读查看脱敏元数据与字段证据，不返回文件路径和完整账户。",
-            "inputSchema": {
-                "type": "object",
-                "properties": {"document_id": {"type": "integer"}},
-                "required": ["document_id"],
-                "additionalProperties": False,
-            },
-        },
-        tool_get_document_metadata,
-    ),
+    (_schema("get_pipeline_status", "只读查看本地模型、SQLite、BM25、SAG2 与台账数量状态。"), tool_get_pipeline_status),
+    (_schema("list_suppliers", "只读列出入库供应商及其完整/不完整项目数量。"), tool_list_suppliers),
+    (_schema("get_supplier_overview", "按单一供应商公司名称只读召回合同、订单、发票、付款留底与缺证。", _SUPPLIER, ["supplier_name"]), tool_get_supplier_overview),
+    (_schema("search_supplier", "在单一供应商范围内按型号、日期、账户关键词只读筛选。", {**_SUPPLIER, "product_model": {"type": "string"}, "purchase_date": {"type": "string"}, "payment_date": {"type": "string"}, "account_keyword": {"type": "string"}}, ["supplier_name"]), tool_search_supplier),
+    (_schema("get_missing_evidence", "只读列出指定供应商材料不完整项目及缺失单据类型。", _SUPPLIER, ["supplier_name"]), tool_get_missing_evidence),
+    (_schema("recall_evidence", "只读运行 SQLite ACL 过滤、BM25、SAG2（服务可用时）并返回证据包与引用。", {"query": {"type": "string"}, "supplier_name": {"type": "string"}, "use_sag2": {"type": "boolean", "default": True}}, ["query", "supplier_name"]), tool_recall_evidence),
+    (_schema("get_document_metadata", "按文档 ID 只读查看脱敏元数据与字段证据，不返回文件路径和完整账户。", {"document_id": {"type": "integer"}}, ["document_id"]), tool_get_document_metadata),
 ]
 
 

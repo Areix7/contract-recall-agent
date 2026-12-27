@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+import weakref
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -12,17 +13,17 @@ from .database import connect
 from . import feishu
 
 REMINDER_DEDUP_HOURS = 24
-_LOCKS: dict[int, asyncio.Lock] = {}
+_LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
 _LOCK_GUARD = threading.Lock()
 
 
 def _send_lock() -> asyncio.Lock:
-    loop_id = id(asyncio.get_running_loop())
+    loop = asyncio.get_running_loop()
     with _LOCK_GUARD:
-        lock = _LOCKS.get(loop_id)
+        lock = _LOCKS.get(loop)
         if lock is None:
             lock = asyncio.Lock()
-            _LOCKS[loop_id] = lock
+            _LOCKS[loop] = lock
         return lock
 
 

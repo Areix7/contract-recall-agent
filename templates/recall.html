@@ -110,9 +110,6 @@
 
     /* Agent */
     .agent-layout { max-width: none; width: 100%; margin: 0; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-    .agent-intro { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; margin: 8px 2px 15px; }
-    .agent-intro h2 { margin: 0 0 5px; font-size: 18px; }
-    .agent-intro p { margin: 0; color: var(--muted); font-size: 13px; }
     .chat-card { position: relative; flex: 1; min-height: 0; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: 0 8px 22px rgba(50,42,31,.055); overflow: hidden; display: flex; flex-direction: column; }
     .chat-card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: linear-gradient(90deg, var(--accent) 0 120px, var(--teal) 120px 260px, transparent 260px); z-index: 2; }
     .chat-head { padding: 17px 20px 14px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; background: #fbf8f1; }
@@ -228,17 +225,12 @@
       padding: 9px 11px; font-family: "SFMono-Regular", Consolas, monospace; font-size: 12px;
       display: flex; justify-content: space-between; gap: 10px; align-items: center;
     }
-    .project-card { background: var(--panel); border: 1px solid var(--line); border-radius: 15px; overflow: hidden; box-shadow: 0 4px 16px rgba(50,42,31,.035); }
-    .project-head { padding: 14px 17px; display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; border-bottom: 1px solid var(--line); }
-    .project-title { font-size: 15px; font-weight: 760; }
-    .project-meta { display: flex; flex-wrap: wrap; gap: 14px; color: var(--muted); font-size: 12px; margin-top: 6px; }
     .doc-row { display: flex; align-items: center; gap: 12px; padding: 11px 17px; border-bottom: 1px solid #eee8df; }
     .doc-row:last-child { border-bottom: 0; }
     .doc-type { width: 88px; flex: 0 0 88px; color: #4e5e61; background: var(--teal-soft); border-radius: 8px; padding: 5px 7px; text-align: center; font-size: 11px; font-weight: 720; }
     .doc-main { flex: 1; min-width: 0; }
     .doc-name { font-weight: 680; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .doc-sub { color: var(--muted); font-size: 11px; margin-top: 3px; }
-    .doc-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
     .empty { background: rgba(255,253,248,.75); border: 1px dashed var(--line-strong); border-radius: 15px; padding: 44px 20px; text-align: center; color: var(--muted); }
     .empty strong { display: block; color: var(--ink); font-size: 15px; margin-bottom: 6px; }
     .loading { text-align: center; color: var(--muted); padding: 28px; }
@@ -279,7 +271,6 @@
       .shell { grid-template-columns: 190px 1fr; }
       .main { padding: 22px; }
       .toolbar, .toolbar.compact { grid-template-columns: 1fr 1fr; }
-      .agent-intro { flex-direction: column; }
     }
     @media (max-width: 760px) {
       .shell { display: block; }
@@ -581,31 +572,30 @@
     return `<details class="evidence-panel"><summary><span>证据包 · SQLite 过滤 → BM25 → ${esc(stage)}${esc(topText)}</span></summary><div class="evidence-body"><div class="evidence-summary"><span class="evidence-chip ${scoreClass}">${esc(evidence.status)}</span><span class="evidence-chip">BM25 ${evidence.bm25?.candidate_count ?? 0}</span><span class="evidence-chip">SAG2 ${esc(evidence.sag2?.status || "未启用")}</span><span class="evidence-chip">引用 ${citations.length}</span>${conflicts.length ? `<span class="evidence-chip warn">冲突 ${conflicts.length}</span>` : ""}${missing.length ? `<span class="evidence-chip warn">缺证 ${missing.length}</span>` : ""}</div>${evidence.error ? `<div class="missing-strip">${esc(evidence.error)}</div>` : ""}${conflictHtml}${missingHtml}${citationHtml}</div></details>`;
   }
 
-  function renderDocActions(doc) {
-    const isPayment = doc.document_type === "payment_receipt";
-    const hasAccount = isPayment && (doc.payer_account || doc.payee_account);
-    const canManage = ["finance", "boss"].includes(state.role);
-    return `<div class="message-card-actions">
-      <button class="btn small" data-action="open-pdf" data-id="${doc.id}">查看 PDF</button>
-      ${hasAccount ? `<button class="btn small" data-action="reveal-inline" data-id="${doc.id}">查看完整账户</button>` : ""}
-      ${canManage ? `<button class="btn small danger" data-action="remove" data-id="${doc.id}">移除</button>` : ""}
-    </div>`;
-  }
-
-  function renderMessageDoc(doc, context = {}) {
-    const duplicate = doc.duplicate_of_document_id ? `<span class="badge duplicate">重复凭证</span>` : "";
+  function docMeta(doc, {recycle = false} = {}) {
     const meta = [];
+    if (recycle) meta.push(`移除 ${doc.removed_at || "未知"}`, `保留到 ${doc.recycle_until || "未知"}`);
     if (doc.product_model) meta.push(`型号 ${doc.product_model}`);
     if (doc.amount != null) meta.push(`金额 ¥${Number(doc.amount).toLocaleString("zh-CN", {minimumFractionDigits: 2})}`);
     if (doc.payment_date) meta.push(`付款 ${doc.payment_date}`);
     if (doc.purchase_date) meta.push(`采购 ${doc.purchase_date}`);
     if (doc.payer_account) meta.push(`付款方 ${doc.payer_account}`);
     if (doc.payee_account) meta.push(`收款方 ${doc.payee_account}`);
+    return meta.join(" · ");
+  }
+
+  function docButtons(doc, {recycle = false} = {}) {
+    const canManage = ["finance", "boss"].includes(state.role);
+    return `<button class="btn small" data-action="open-pdf" data-id="${doc.id}">查看 PDF</button>${!recycle && doc.document_type === "payment_receipt" && (doc.payer_account || doc.payee_account) ? `<button class="btn small" data-action="reveal" data-id="${doc.id}">查看完整账户</button>` : ""}${!recycle && canManage ? `<button class="btn small danger" data-action="remove" data-id="${doc.id}">移除</button>` : ""}${recycle && canManage ? `<button class="btn small" data-action="restore" data-id="${doc.id}">恢复</button>` : ""}`;
+  }
+
+  function renderMessageDoc(doc, context = {}) {
+    const duplicate = doc.duplicate_of_document_id ? `<span class="badge duplicate">重复凭证</span>` : "";
     return `<div class="message-doc" data-doc-card="${doc.id}">
       <div class="doc-row">
         <div class="doc-type">${esc(LABELS[doc.document_type] || doc.document_type)}</div>
-        <div class="doc-main"><div class="doc-name">${esc(doc.filename)} ${duplicate}</div><div class="doc-sub">${esc(meta.join(" · ") || context.title || "")}</div></div>
-        ${renderDocActions(doc)}
+        <div class="doc-main"><div class="doc-name">${esc(doc.filename)} ${duplicate}</div><div class="doc-sub">${esc(docMeta(doc) || context.title || "")}</div></div>
+        <div class="message-card-actions">${docButtons(doc)}</div>
       </div>
       <div class="account-slot" data-account-slot="${doc.id}"></div>
     </div>`;
@@ -808,25 +798,9 @@
 
   function renderWindowDoc(doc, options = {}) {
     const duplicate = doc.duplicate_of_document_id ? `<span class="badge duplicate">重复凭证</span>` : "";
-    const meta = [];
-    if (options.recycle) {
-      meta.push(`移除 ${doc.removed_at || "未知"}`, `保留到 ${doc.recycle_until || "未知"}`);
-    }
-    if (doc.product_model) meta.push(`型号 ${doc.product_model}`);
-    if (doc.amount != null) meta.push(`金额 ¥${Number(doc.amount).toLocaleString("zh-CN", {minimumFractionDigits: 2})}`);
-    if (doc.purchase_date) meta.push(`采购 ${doc.purchase_date}`);
-    if (doc.payment_date) meta.push(`付款 ${doc.payment_date}`);
-    if (doc.payer_account) meta.push(`付款方 ${doc.payer_account}`);
-    if (doc.payee_account) meta.push(`收款方 ${doc.payee_account}`);
-    const canManage = ["finance", "boss"].includes(state.role);
     const isRecycle = options.recycle;
     return `<div class="data-card" data-doc-card="${doc.id}">
-      <div class="data-head"><div><div class="data-title">${esc(LABELS[doc.document_type] || doc.document_type)} · ${esc(doc.filename)} ${duplicate}</div><div class="data-sub">${esc(meta.join(" · ") || (isRecycle ? `移除 ${doc.removed_at} · 保留到 ${doc.recycle_until}` : ""))}</div></div><div class="data-actions">
-        <button class="btn small" data-action="open-pdf" data-id="${doc.id}">查看 PDF</button>
-        ${!isRecycle && doc.document_type === "payment_receipt" && (doc.payer_account || doc.payee_account) ? `<button class="btn small" data-action="reveal" data-id="${doc.id}">查看完整账户</button>` : ""}
-        ${!isRecycle && canManage ? `<button class="btn small danger" data-action="remove" data-id="${doc.id}">移除</button>` : ""}
-        ${isRecycle && canManage ? `<button class="btn small" data-action="restore" data-id="${doc.id}">恢复</button>` : ""}
-      </div></div><div class="account-slot" data-account-slot="${doc.id}"></div>
+      <div class="data-head"><div><div class="data-title">${esc(LABELS[doc.document_type] || doc.document_type)} · ${esc(doc.filename)} ${duplicate}</div><div class="data-sub">${esc(docMeta(doc, {recycle: isRecycle}))}</div></div><div class="data-actions">${docButtons(doc, {recycle: isRecycle})}</div></div><div class="account-slot" data-account-slot="${doc.id}"></div>
     </div>`;
   }
 

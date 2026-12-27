@@ -108,7 +108,7 @@ FastAPI + GSAP UI + read-only MCP tools
 - `app/recall_agent.py`：主 Agent 与两个只读子 Agent。
 - `templates/recall.html`、`static/fonts/`：本地 GSAP 页面与中文界面字体。
 
-详细设计见 `docs/DESIGN.md`，本次复盘见 `docs/30份验收与架构复盘.md`。
+详细设计见 `docs/DESIGN.md`；验收复盘见 `docs/30份验收与架构复盘.md`；优化与缺陷审计见 `docs/性能优化与缺陷审计复盘.md`。
 
 ## Read-only MCP Tools
 

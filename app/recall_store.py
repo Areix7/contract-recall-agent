@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import shutil
 import sqlite3
 import threading
@@ -260,11 +261,19 @@ def _validate_extraction(extraction: dict[str, Any]) -> dict[str, Any]:
     if not supplier_name:
         raise ValueError("supplier_name is required")
     fields = extraction.get("fields") or []
-    if not isinstance(fields, list) or not any(item.get("field_name") == "supplier_name" for item in fields):
+    if (
+        not isinstance(fields, list)
+        or not any(
+            isinstance(item, dict) and item.get("field_name") == "supplier_name"
+            for item in fields
+        )
+    ):
         raise ValueError("supplier_name evidence is required")
     amount = extraction.get("amount")
     if amount is not None:
         amount = float(amount)
+        if not math.isfinite(amount) or amount <= 0:
+            raise ValueError("amount must be a positive finite number")
     return {
         "document_type": document_type,
         "supplier_name": supplier_name,
@@ -472,6 +481,7 @@ def process_feishu_event(
     file_sha256 = _sha256_file(source_path)
 
     with _INGEST_LOCK, connect(Path(db_path)) as conn:
+        conn.execute("BEGIN IMMEDIATE")
         existing = conn.execute(
             "SELECT * FROM ingested_documents WHERE tenant_id = ? AND upload_id = ?",
             (tenant_id, upload_id),
@@ -641,12 +651,16 @@ def _document_dicts(conn: sqlite3.Connection, rows: Iterable[sqlite3.Row]) -> li
     ).fetchall()
     evidence_by_document: dict[int, list[dict[str, Any]]] = {}
     for item in evidence_rows:
+        try:
+            bbox = json.loads(item["bbox_json"])
+        except (TypeError, json.JSONDecodeError):
+            bbox = {}
         evidence_by_document.setdefault(int(item["document_id"]), []).append(
             {
                 "field_name": item["field_name"],
                 "value": item["value"],
                 "page": item["page"],
-                "bbox": json.loads(item["bbox_json"]),
+                "bbox": bbox if isinstance(bbox, dict) else {},
                 "confidence": item["confidence"],
                 "crop_path": item["crop_path"],
                 "source_engine": item["source_engine"],
@@ -656,7 +670,8 @@ def _document_dicts(conn: sqlite3.Connection, rows: Iterable[sqlite3.Row]) -> li
     for row in row_list:
         data = dict(row)
         try:
-            data["extracted"] = json.loads(data.get("extracted_json") or "{}")
+            parsed = json.loads(data.get("extracted_json") or "{}")
+            data["extracted"] = parsed if isinstance(parsed, dict) else {}
         except json.JSONDecodeError:
             data["extracted"] = {}
         data["evidence"] = evidence_by_document.get(int(row["id"]), [])
@@ -818,6 +833,8 @@ def restore_document(
         return {"status": "not_removed", "document_id": document_id}
     if row["purged_at"] is not None:
         raise ValueError("document_purged")
+    if not Path(row["stored_path"]).is_file():
+        raise ValueError("stored_file_not_found")
     deadline = _utc_from_iso(row["recycle_until"])
     if deadline is not None and datetime.now(timezone.utc) > deadline:
         raise ValueError("recycle_window_expired")

@@ -45,6 +45,8 @@ def normalize_model_settings(
         raise ValueError(f"model directory does not exist: {normalized_path}")
     if not (normalized_path / "config.json").is_file():
         raise ValueError(f"model directory is missing config.json: {normalized_path}")
+    if isinstance(load_4bit, str):
+        load_4bit = load_4bit.strip().lower() not in {"", "0", "false", "no", "off"}
     return {
         "model_id": normalized_id,
         "model_path": str(normalized_path),

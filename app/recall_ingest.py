@@ -3,13 +3,14 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 from .config import DATA_DIR, DB_PATH, TENANT_ID
 from .document_extractor import extract_document
 from .database import connect, utc_now
-from . import recall_service, recall_store
+from . import recall_retrieval, recall_service, recall_store
 from .qwen3vl_agent_model import get_agent_model
 
 
@@ -113,6 +114,8 @@ async def ingest_uploaded_pdf(
         db_path=db_path,
         storage_dir=storage_dir,
     )
+    recall_service.clear_read_cache()
+    recall_retrieval.clear_evidence_cache()
     if not ingested.get("created"):
         result = {
             "status": "already_ingested",
@@ -140,8 +143,6 @@ async def ingest_uploaded_pdf(
             "missing_types": result.get("missing_types", []),
             "extraction_seconds": extract_seconds,
         }
-    try:
+    with suppress(OSError):
         staging_path.unlink()
-    except OSError:
-        pass
     return result

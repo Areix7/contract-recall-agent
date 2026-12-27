@@ -43,13 +43,6 @@ class Qwen3VLAgentModel:
         self._model_path = Path(str(settings["model_path"]))
         self._load_4bit = bool(settings["load_4bit"])
 
-    def _settings(self) -> dict[str, Any]:
-        return {
-            "model_id": self._model_id,
-            "model_path": str(self._model_path),
-            "load_4bit": self._load_4bit,
-        }
-
     @property
     def model_path(self) -> Path:
         return self._model_path

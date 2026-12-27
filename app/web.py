@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from fastapi import FastAPI
-from fastapi.responses import RedirectResponse, Response
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import feishu
+from . import recall_service
 from .config import APP_HOST, APP_PORT, ROOT
 from .recall_api import router as recall_router
 
@@ -15,6 +16,25 @@ app = FastAPI(
     version="1.0.0",
 )
 app.include_router(recall_router)
+
+
+@app.exception_handler(recall_service.RecallPermissionError)
+async def _permission_error(_: Request, exc: recall_service.RecallPermissionError) -> JSONResponse:
+    return JSONResponse(status_code=403, content={"detail": str(exc)})
+
+
+def _error_status(exc: Exception) -> int:
+    return 404 if "not_found" in str(exc) else 400
+
+
+@app.exception_handler(ValueError)
+async def _value_error(_: Request, exc: ValueError) -> JSONResponse:
+    return JSONResponse(status_code=_error_status(exc), content={"detail": str(exc)})
+
+
+@app.exception_handler(FileNotFoundError)
+async def _file_error(_: Request, exc: FileNotFoundError) -> JSONResponse:
+    return JSONResponse(status_code=_error_status(exc), content={"detail": str(exc)})
 
 STATIC_DIR = ROOT / "static"
 if STATIC_DIR.is_dir():

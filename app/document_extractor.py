@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import threading
 import unicodedata
 from datetime import date
 from pathlib import Path
@@ -16,6 +17,8 @@ from .qwen3vl_agent_model import get_agent_model
 
 EXTRACTION_ENGINE = "qwen3-vl-4b-instruct"
 DOCUMENT_TYPES = {"contract", "purchase_order", "invoice", "payment_receipt"}
+_OCR_ENGINE: Any = None
+_OCR_LOCK = threading.Lock()
 
 SYSTEM_PROMPT = """你是严格的制造业采购合同、采购订单、增值税发票和付款电子回单字段抽取器。
 只根据图片中可见的文字和表格抽取字段。只输出一个合法 JSON 对象，不要 Markdown，不要代码块，不要解释。
@@ -45,42 +48,23 @@ receipt_key: 付款回单编号/银行流水号，没有则 null。
 
 
 def _extract_json_object(text: str) -> dict[str, Any]:
-    cleaned = (text or "").strip()
-    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
-    cleaned = re.sub(r"\s*```$", "", cleaned)
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", (text or "").strip(), flags=re.IGNORECASE)
     try:
         parsed = json.loads(cleaned)
         if isinstance(parsed, dict):
             return parsed
     except json.JSONDecodeError:
         pass
-    for start in [match.start() for match in re.finditer(r"\{", cleaned)]:
-        depth = 0
-        in_string = False
-        escaped = False
-        for index in range(start, len(cleaned)):
-            char = cleaned[index]
-            if in_string:
-                if escaped:
-                    escaped = False
-                elif char == "\\":
-                    escaped = True
-                elif char == '"':
-                    in_string = False
-                continue
-            if char == '"':
-                in_string = True
-            elif char == "{":
-                depth += 1
-            elif char == "}":
-                depth -= 1
-                if depth == 0:
-                    try:
-                        parsed = json.loads(cleaned[start:index + 1])
-                        if isinstance(parsed, dict):
-                            return parsed
-                    except json.JSONDecodeError:
-                        break
+    decoder = json.JSONDecoder()
+    for index, char in enumerate(cleaned):
+        if char != "{":
+            continue
+        try:
+            parsed, _ = decoder.raw_decode(cleaned[index:])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
     raise ValueError("model output did not contain a valid JSON object")
 
 
@@ -299,19 +283,28 @@ def render_pdf_pages(pdf_path: Path | str, *, dpi: int = 120, max_pages: int = 2
     return images
 
 
+def _get_ocr_engine() -> Any:
+    global _OCR_ENGINE
+    if _OCR_ENGINE is None:
+        with _OCR_LOCK:
+            if _OCR_ENGINE is None:
+                try:
+                    from rapidocr_onnxruntime import RapidOCR
+                    _OCR_ENGINE = RapidOCR()
+                except Exception as exc:  # pragma: no cover - environment specific
+                    raise RuntimeError(f"RapidOCR unavailable: {type(exc).__name__}: {exc}") from exc
+    return _OCR_ENGINE
+
+
 def _ocr_lines(images: list[Path]) -> tuple[list[str], dict[str, list[dict[str, Any]]], float]:
     """Run RapidOCR on local D-drive page images and return readable lines with boxes."""
-    try:
-        from rapidocr_onnxruntime import RapidOCR
-    except Exception as exc:  # pragma: no cover - environment specific
-        raise RuntimeError(f"RapidOCR unavailable: {type(exc).__name__}: {exc}") from exc
-
-    engine = RapidOCR()
+    engine = _get_ocr_engine()
     page_lines: dict[str, list[dict[str, Any]]] = {}
     all_lines: list[str] = []
     confidences: list[float] = []
     for page_number, image_path in enumerate(images, start=1):
-        result, _ = engine(str(image_path))
+        with _OCR_LOCK:
+            result, _ = engine(str(image_path))
         parsed: list[dict[str, Any]] = []
         for item in result or []:
             if not isinstance(item, (list, tuple)) or len(item) < 3:
@@ -412,39 +405,17 @@ def parse_ocr_extraction(lines: list[str], page_lines: dict[str, list[dict[str, 
     elif "采购合同" in joined or "合同" in joined:
         raw["document_type"] = "contract"
 
-    label_fields = {
-        "合同编号": "contract_number",
-        "关联合同编号": "contract_number",
-        "订单编号": "order_number",
-        "发票号码": "invoice_number",
-        "采购方": "buyer_name",
-        "购买方": "buyer_name",
-        "付款方": "buyer_name",
-        "供应方": "supplier_name",
-        "供应商": "supplier_name",
-        "销售方": "supplier_name",
-        "卖方": "supplier_name",
-        "收款方": "supplier_name",
-        "签订日期": "purchase_date",
-        "订购日期": "purchase_date",
-        "开票日期": "purchase_date",
-        "交易日期": "payment_date",
-        "产品型号": "product_model",
-        "规格型号": "product_model",
-        "数量": "quantity",
-        "单价": "unit_price",
-        "单价（含税）": "unit_price",
-        "合同总金额（含税）": "amount",
-        "订单金额": "amount",
-        "价税合计（小写）": "amount",
-        "价税合计": "amount",
-        "交易金额": "amount",
-        "金额": "amount",
-        "付款账号": "payer_account",
-        "收款账号": "payee_account",
-        "收款账户": "payee_account",
-        "回单编号": "receipt_key",
-    }
+    label_fields = {}
+    for labels, field in (
+        (("合同编号", "关联合同编号"), "contract_number"), (("订单编号",), "order_number"),
+        (("发票号码",), "invoice_number"), (("采购方", "购买方", "付款方"), "buyer_name"),
+        (("供应方", "供应商", "销售方", "卖方", "收款方"), "supplier_name"),
+        (("签订日期", "订购日期", "开票日期"), "purchase_date"), (("交易日期",), "payment_date"),
+        (("产品型号", "规格型号"), "product_model"), (("数量",), "quantity"),
+        (("单价", "单价（含税）"), "unit_price"), (("合同总金额（含税）", "订单金额", "价税合计（小写）", "价税合计", "交易金额", "金额"), "amount"),
+        (("付款账号",), "payer_account"), (("收款账号", "收款账户"), "payee_account"), (("回单编号",), "receipt_key"),
+    ):
+        label_fields.update(dict.fromkeys(labels, field))
 
     def set_field(field: str, value: str | None) -> None:
         if value is None or raw.get(field):
@@ -455,7 +426,7 @@ def parse_ocr_extraction(lines: list[str], page_lines: dict[str, list[dict[str, 
 
     ordered_labels = sorted(label_fields.items(), key=lambda item: len(item[0]), reverse=True)
     table_header_labels = {"项目名称", "规格型号", "数量", "单价", "金额"}
-    for page_number, entries in page_lines.items():
+    for entries in page_lines.values():
         for entry in entries:
             text = unicodedata.normalize("NFKC", entry["text"]).strip()
             compact = text.replace(" ", "")

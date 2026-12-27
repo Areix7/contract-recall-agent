@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 import asyncio
-import copy
 import datetime as dt
 import json
 import os
 import re
-import threading
 import time
-from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -16,24 +13,14 @@ from .config import DB_PATH, TENANT_ID
 from . import feishu, recall_notifications, recall_retrieval, recall_service, recall_store
 from .model_settings import discover_models, load_model_settings
 from .qwen3vl_agent_model import get_agent_model
+from .runtime_cache import TTLCache, database_token, env_cache
 
 ELECTRONIC_TYPES = {"purchase_order", "invoice", "payment_receipt"}
-_RESPONSE_CACHE: OrderedDict[tuple[Any, ...], tuple[float, dict[str, Any]]] = OrderedDict()
-_RESPONSE_CACHE_LOCK = threading.Lock()
-_RESPONSE_CACHE_SIZE = max(8, int(os.getenv("LINKCRUX_RESPONSE_CACHE_SIZE", "128")))
-_RESPONSE_CACHE_TTL = max(1.0, float(os.getenv("LINKCRUX_RESPONSE_CACHE_TTL", "300")))
+_RESPONSE_CACHE: TTLCache = env_cache("LINKCRUX_RESPONSE_CACHE", default_size=128, default_ttl=300.0)
 
 
 def _database_cache_token(db_path: Path | str) -> tuple[Any, ...]:
-    target = Path(db_path).resolve()
-    parts: list[Any] = [str(target)]
-    for path in (target, Path(str(target) + "-wal")):
-        try:
-            stat = path.stat()
-            parts.append((str(path), stat.st_size, stat.st_mtime_ns, stat.st_ino))
-        except OSError:
-            parts.append((str(path), None))
-    return tuple(parts)
+    return database_token(db_path)
 
 
 def _response_cache_key(
@@ -64,32 +51,34 @@ def _response_cache_key(
 
 
 def _response_cache_get(key: tuple[Any, ...]) -> dict[str, Any] | None:
-    now = time.monotonic()
-    with _RESPONSE_CACHE_LOCK:
-        entry = _RESPONSE_CACHE.get(key)
-        if entry is None:
-            return None
-        expires_at, response = entry
-        if expires_at <= now:
-            _RESPONSE_CACHE.pop(key, None)
-            return None
-        _RESPONSE_CACHE.move_to_end(key)
-        return copy.deepcopy(response)
+    return _RESPONSE_CACHE.get(key)
 
 
 def _response_cache_put(key: tuple[Any, ...], response: dict[str, Any]) -> None:
     if response.get("status") != "answered" or not response.get("supplier_name"):
         return
-    with _RESPONSE_CACHE_LOCK:
-        _RESPONSE_CACHE[key] = (time.monotonic() + _RESPONSE_CACHE_TTL, copy.deepcopy(response))
-        _RESPONSE_CACHE.move_to_end(key)
-        while len(_RESPONSE_CACHE) > _RESPONSE_CACHE_SIZE:
-            _RESPONSE_CACHE.popitem(last=False)
+    _RESPONSE_CACHE.put(key, response)
 
 
 def clear_response_cache() -> None:
-    with _RESPONSE_CACHE_LOCK:
-        _RESPONSE_CACHE.clear()
+    _RESPONSE_CACHE.clear()
+
+
+def _general_envelope(answer: str, action: str, *, used_model: bool = False, model_status: dict[str, Any] | None = None, error: str | None = None) -> dict[str, Any]:
+    model = {"used": used_model, "status": model_status or get_agent_model().status()}
+    if error:
+        model["error"] = error
+    return {
+        "status": "answered", "answer": answer, "supplier_name": None, "suggested_suppliers": [],
+        "sections": {}, "reminder_results": [], "trace": [{"agent": "main_agent", "action": action}], "model": model,
+    }
+
+
+def _clarification(answer: str, candidates: list[str], action: str) -> dict[str, Any]:
+    return {
+        "status": "clarification_required", "answer": answer, "suggested_suppliers": candidates[:10],
+        "sections": {}, "trace": [{"agent": "main_agent", "action": action}],
+    }
 
 
 def _supplier_list(tenant_id: str, db_path: Path | str) -> list[dict[str, Any]]:
@@ -104,7 +93,7 @@ def _match_supplier(message: str, suppliers: list[dict[str, Any]]) -> tuple[dict
         values = {normalized}
         without_parentheses = re.sub(r"[\(（][^\)）]*[\)）]", "", normalized)
         values.add(without_parentheses)
-        for value in list(values):
+        for value in tuple(values):
             stripped = re.sub(
                 r"(股份有限公司|有限责任公司|有限公司|公司)$",
                 "",
@@ -206,10 +195,8 @@ def _facts_from_overview(overview: dict[str, Any]) -> dict[str, Any]:
 
 
 def _project_summaries(overview: dict[str, Any]) -> list[dict[str, Any]]:
-    result = []
-    for project in overview.get("projects", []):
-        result.append(
-            {
+    return [
+        {
                 "id": project["id"],
                 "status": project["status"],
                 "product_model": project.get("product_model"),
@@ -228,8 +215,8 @@ def _project_summaries(overview: dict[str, Any]) -> list[dict[str, Any]]:
                     for doc in project.get("documents", [])
                 ],
             }
-        )
-    return result
+        for project in overview.get("projects", [])
+    ]
 
 
 def _deterministic_answer(
@@ -254,17 +241,9 @@ def _deterministic_answer(
             lines.append("该供应商名下目前没有采购合同记录。")
     if wants["electronic"] or wants["payment"] or wants["all"]:
         if electronic:
-            counts: dict[str, int] = {}
-            for doc in electronic:
-                counts[doc["document_type"]] = counts.get(doc["document_type"], 0) + 1
-            parts = []
-            for kind, label in (
-                ("purchase_order", "采购订单"),
-                ("invoice", "增值税发票"),
-                ("payment_receipt", "付款电子回单"),
-            ):
-                if counts.get(kind):
-                    parts.append(f"{label} {counts[kind]} 份")
+            counts = {kind: sum(doc["document_type"] == kind for doc in electronic) for kind in ("purchase_order", "invoice", "payment_receipt")}
+            labels = {"purchase_order": "采购订单", "invoice": "增值税发票", "payment_receipt": "付款电子回单"}
+            parts = [f"{label} {counts[kind]} 份" for kind, label in labels.items() if counts[kind]]
             lines.append("电子单据：" + "、".join(parts) + "。")
         else:
             lines.append("该供应商名下目前没有采购订单、发票或付款电子回单记录。")
@@ -357,16 +336,7 @@ def _general_response(message: str, suppliers: list[dict[str, Any]]) -> dict[str
             action = "报告模型权重缺失"
     else:
         return None
-    return {
-        "status": "answered",
-        "answer": answer,
-        "supplier_name": None,
-        "suggested_suppliers": [],
-        "sections": {},
-        "reminder_results": [],
-        "trace": [{"agent": "main_agent", "action": action}],
-        "model": {"used": False, "status": get_agent_model().status()},
-    }
+    return _general_envelope(answer, action)
 
 
 def _model_enabled(use_model: bool | None) -> bool:
@@ -404,16 +374,7 @@ async def _general_model_response(
                 max_new_tokens=320,
             )
             if candidate.strip():
-                return {
-                    "status": "answered",
-                    "answer": candidate.strip(),
-                    "supplier_name": None,
-                    "suggested_suppliers": [],
-                    "sections": {},
-                    "reminder_results": [],
-                    "trace": [{"agent": "main_agent", "action": "本地模型自由对话"}],
-                    "model": {"used": True, "status": model.status()},
-                }
+                return _general_envelope(candidate.strip(), "本地模型自由对话", used_model=True, model_status=model.status())
         except Exception as exc:
             model_error = f"{type(exc).__name__}: {exc}"
         else:
@@ -425,20 +386,7 @@ async def _general_model_response(
         f"当前本地模型 {model_name} 尚未启用或未加载，这个普通问题暂时无法回答。"
         "合同业务查询仍然可以直接指定供应商进行。"
     )
-    return {
-        "status": "answered",
-        "answer": answer,
-        "supplier_name": None,
-        "suggested_suppliers": [],
-        "sections": {},
-        "reminder_results": [],
-        "trace": [{"agent": "main_agent", "action": "自由对话模型不可用"}],
-        "model": {
-            "used": False,
-            "status": model.status(),
-            **({"error": model_error} if model_error else {}),
-        },
-    }
+    return _general_envelope(answer, "自由对话模型不可用", error=model_error)
 
 
 async def chat(
@@ -499,25 +447,17 @@ async def chat(
                 None,
             )
         if selected is None:
-            return {
-                "status": "clarification_required",
-                "answer": f"没有找到供应商“{supplier_name}”。请先确认供应商公司名称。",
-                "suggested_suppliers": [item["supplier_name"] for item in suppliers][:10],
-                "sections": {},
-                "trace": [{"agent": "main_agent", "action": "拒绝跨供应商查询"}],
-            }
+            return _clarification(
+                f"没有找到供应商“{supplier_name}”。请先确认供应商公司名称。",
+                [item["supplier_name"] for item in suppliers],
+                "拒绝跨供应商查询",
+            )
     elif business_query:
         if candidates:
             answer = "请先指定一个供应商公司名称，我不能跨供应商查询。可选：" + "、".join(candidates[:8])
         else:
             answer = "请先指定供应商公司名称，我不能跨供应商查询。"
-        return {
-            "status": "clarification_required",
-            "answer": answer,
-            "suggested_suppliers": candidates[:10],
-            "sections": {},
-            "trace": [{"agent": "main_agent", "action": "缺少供应商范围，停止查询"}],
-        }
+        return _clarification(answer, candidates, "缺少供应商范围，停止查询")
     else:
         return await _general_model_response(
             message,
@@ -554,6 +494,7 @@ async def chat(
             tenant_id=tenant_id,
             db_path=db_path,
             use_sag2=bool(should_use_model and model_runtime.model_path.is_dir()),
+            overview=overview,
         )
     except Exception as exc:
         evidence_package = {
@@ -792,6 +733,7 @@ async def configure_model(
             reload=reload,
         )
         clear_response_cache()
+        recall_retrieval.clear_evidence_cache()
         if reload and not model_status.get("loaded"):
             return {
                 "status": "failed",
@@ -814,6 +756,7 @@ async def reload_model(role: str = "finance") -> dict[str, Any]:
     recall_service._require_role(role, recall_service.FINANCE_ROLES)
     model_status = await asyncio.to_thread(get_agent_model().reload)
     clear_response_cache()
+    recall_retrieval.clear_evidence_cache()
     return {
         "status": "ready" if model_status.get("loaded") else "failed",
         "detail": model_status.get("last_error"),

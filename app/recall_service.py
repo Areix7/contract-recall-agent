@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import json
-import sqlite3
+from functools import wraps
 from pathlib import Path
 from typing import Any
 
+from . import recall_store
 from .config import DB_PATH, TENANT_ID
 from .database import connect, record_audit
-from . import recall_store
+from .runtime_cache import TTLCache, database_token, env_cache
 
 FINANCE_ROLES = {"finance", "boss"}
 READ_ROLES = {"finance", "boss", "agent"}
+_READ_CACHE: TTLCache = env_cache("LINKCRUX_READ_CACHE", default_size=256, default_ttl=300.0)
 
 
 class RecallPermissionError(PermissionError):
@@ -22,6 +24,30 @@ def _require_role(role: str, allowed: set[str]) -> str:
     if normalized not in allowed:
         raise RecallPermissionError(f"role '{role}' is not allowed")
     return normalized
+
+
+def clear_read_cache() -> None:
+    _READ_CACHE.clear()
+
+
+def _cached_read(scope: str, key_builder):
+    def decorate(function):
+        @wraps(function)
+        def wrapper(*args, **kwargs):
+            role = _require_role(kwargs.get("role", "agent"), READ_ROLES)
+            kwargs["role"] = role
+            db_path = Path(kwargs.get("db_path", DB_PATH))
+            key = (database_token(db_path), scope, key_builder(args, kwargs, role))
+            cached = _READ_CACHE.get(key)
+            if cached is not None:
+                return cached
+            result = function(*args, **kwargs)
+            _READ_CACHE.put(key, result)
+            return result
+
+        return wrapper
+
+    return decorate
 
 
 def mask_account(account: str | None) -> str | None:
@@ -41,32 +67,26 @@ def _mask_value_for_field(field_name: str, value: Any) -> Any:
 
 
 def _sanitize_extracted(extracted: dict[str, Any]) -> dict[str, Any]:
-    def sanitize_value(value: Any, key_hint: str = "") -> Any:
+    def clean(value: Any, key_hint: str = "") -> Any:
         if isinstance(value, dict):
             field_name = str(value.get("field_name") or "")
-            field_is_account = any(
-                token in field_name.lower() for token in ("account", "账号", "账户")
-            )
-            result: dict[str, Any] = {}
+            field_is_account = any(token in field_name.lower() for token in ("account", "账号", "账户"))
+            result = {}
             for key, item in value.items():
                 key_text = str(key)
-                key_is_account = any(
-                    token in key_text.lower() for token in ("account", "账号", "账户")
-                )
+                key_is_account = any(token in key_text.lower() for token in ("account", "账号", "账户"))
                 if isinstance(item, str) and (key_is_account or (key_text == "value" and field_is_account)):
                     result[key] = mask_account(item)
                 else:
-                    result[key] = sanitize_value(item, key_text)
+                    result[key] = clean(item, key_text)
             return result
         if isinstance(value, list):
-            return [sanitize_value(item, key_hint) for item in value]
-        if isinstance(value, str) and any(
-            token in key_hint.lower() for token in ("account", "账号", "账户")
-        ):
+            return [clean(item, key_hint) for item in value]
+        if isinstance(value, str) and any(token in key_hint.lower() for token in ("account", "账号", "账户")):
             return mask_account(value)
         return value
 
-    return sanitize_value(extracted)
+    return clean(extracted)
 
 
 def sanitize_document(document: dict[str, Any]) -> dict[str, Any]:
@@ -79,12 +99,12 @@ def sanitize_document(document: dict[str, Any]) -> dict[str, Any]:
     if isinstance(clean.get("extracted"), dict):
         clean["extracted"] = _sanitize_extracted(clean["extracted"])
     if isinstance(clean.get("evidence"), list):
-        sanitized_evidence = []
+        evidence = []
         for item in clean["evidence"]:
-            item_copy = dict(item)
-            item_copy["value"] = _mask_value_for_field(str(item.get("field_name") or ""), item.get("value"))
-            sanitized_evidence.append(item_copy)
-        clean["evidence"] = sanitized_evidence
+            copy_item = dict(item)
+            copy_item["value"] = _mask_value_for_field(str(item.get("field_name") or ""), item.get("value"))
+            evidence.append(copy_item)
+        clean["evidence"] = evidence
     return clean
 
 
@@ -100,6 +120,18 @@ def sanitize_overview(overview: dict[str, Any]) -> dict[str, Any]:
     return clean
 
 
+@_cached_read(
+    "search",
+    lambda args, kwargs, role: (
+        recall_store.normalize_supplier_name(args[0]),
+        role,
+        kwargs.get("tenant_id", TENANT_ID),
+        recall_store.normalize_model(kwargs.get("product_model")),
+        (kwargs.get("purchase_date") or "").strip(),
+        (kwargs.get("payment_date") or "").strip(),
+        (kwargs.get("account_keyword") or "").strip(),
+    ),
+)
 def search_supplier(
     supplier_name: str,
     *,
@@ -111,7 +143,6 @@ def search_supplier(
     tenant_id: str = TENANT_ID,
     db_path: Path | str = DB_PATH,
 ) -> dict[str, Any]:
-    _require_role(role, READ_ROLES)
     with connect(Path(db_path)) as conn:
         overview = recall_store.search_supplier_overview(
             conn,
@@ -127,6 +158,14 @@ def search_supplier(
     return {"found": True, **sanitize_overview(overview)}
 
 
+@_cached_read(
+    "cooperation",
+    lambda args, kwargs, role: (
+        recall_store.normalize_supplier_name(args[0]),
+        role,
+        kwargs.get("tenant_id", TENANT_ID),
+    ),
+)
 def cooperation_answer(
     supplier_name: str,
     *,
@@ -134,7 +173,6 @@ def cooperation_answer(
     tenant_id: str = TENANT_ID,
     db_path: Path | str = DB_PATH,
 ) -> dict[str, Any]:
-    _require_role(role, READ_ROLES)
     with connect(Path(db_path)) as conn:
         overview = recall_store.get_supplier_overview(conn, tenant_id, supplier_name)
     if overview is None:
@@ -148,16 +186,16 @@ def cooperation_answer(
         }
     completed = int(overview["completed_cooperation_count"])
     incomplete = int(overview["incomplete_project_count"])
-    if incomplete:
-        answer = (
-            f"截至当前数据库，与{overview['supplier']['supplier_name']}完成的合作共 {completed} 次；"
-            f"另有 {incomplete} 个项目材料不完整，不计入已合作次数。"
-        )
-    else:
-        answer = f"截至当前数据库，与{overview['supplier']['supplier_name']}完成的合作共 {completed} 次。"
+    name = overview["supplier"]["supplier_name"]
+    answer = (
+        f"截至当前数据库，与{name}完成的合作共 {completed} 次；"
+        f"另有 {incomplete} 个项目材料不完整，不计入已合作次数。"
+        if incomplete
+        else f"截至当前数据库，与{name}完成的合作共 {completed} 次。"
+    )
     return {
         "found": True,
-        "supplier_name": overview["supplier"]["supplier_name"],
+        "supplier_name": name,
         "completed_cooperation_count": completed,
         "incomplete_project_count": incomplete,
         "answer": answer,
@@ -165,18 +203,31 @@ def cooperation_answer(
     }
 
 
+@_cached_read("suppliers", lambda _args, kwargs, role: (role, kwargs.get("tenant_id", TENANT_ID)))
 def list_suppliers(
     *,
     role: str,
     tenant_id: str = TENANT_ID,
     db_path: Path | str = DB_PATH,
 ) -> list[dict[str, Any]]:
-    _require_role(role, READ_ROLES)
     with connect(Path(db_path)) as conn:
-        suppliers = recall_store.list_suppliers(conn, tenant_id)
-    return suppliers
+        return recall_store.list_suppliers(conn, tenant_id)
 
 
+@_cached_read(
+    "window",
+    lambda args, kwargs, role: (
+        str(args[0]).strip().lower(),
+        role,
+        kwargs.get("tenant_id", TENANT_ID),
+        recall_store.normalize_model(kwargs.get("product_model")),
+        (kwargs.get("purchase_date") or "").strip(),
+        (kwargs.get("payment_date") or "").strip(),
+        (kwargs.get("account_keyword") or "").strip(),
+        recall_store.normalize_supplier_name(kwargs.get("supplier_name") or ""),
+        bool(kwargs.get("supplier_name")),
+    ),
+)
 def list_window(
     window: str,
     *,
@@ -189,7 +240,6 @@ def list_window(
     tenant_id: str = TENANT_ID,
     db_path: Path | str = DB_PATH,
 ) -> dict[str, Any]:
-    _require_role(role, READ_ROLES)
     normalized = window.strip().lower()
     mapping = {
         "ingest": None,
@@ -213,18 +263,20 @@ def list_window(
                 """,
                 (tenant_id,),
             ).fetchall()
-            items = [
-                {
-                    "id": row["id"],
-                    "contract_code": row["contract_code"],
-                    "event_type": row["event_type"],
-                    "actor": row["actor"],
-                    "detail": json.loads(row["detail_json"] or "{}"),
-                    "created_at": row["created_at"],
-                }
-                for row in rows
-            ]
-            return {"window": normalized, "items": items}
+            return {
+                "window": normalized,
+                "items": [
+                    {
+                        "id": row["id"],
+                        "contract_code": row["contract_code"],
+                        "event_type": row["event_type"],
+                        "actor": row["actor"],
+                        "detail": json.loads(row["detail_json"] or "{}"),
+                        "created_at": row["created_at"],
+                    }
+                    for row in rows
+                ],
+            }
         if normalized not in mapping:
             raise ValueError(f"Unsupported recall window: {window}")
         if normalized in {"contracts", "electronic", "payments"}:
@@ -233,25 +285,20 @@ def list_window(
             overview = recall_store.search_supplier_overview(
                 conn,
                 tenant_id,
-                supplier_name,
+                str(supplier_name),
                 product_model=product_model,
                 purchase_date=purchase_date,
                 payment_date=payment_date,
                 account_keyword=account_keyword,
             )
             if overview is None:
-                return {
-                    "window": normalized,
-                    "supplier_name": supplier_name,
-                    "found": False,
-                    "items": [],
-                }
-            allowed_types = mapping[normalized]
+                return {"window": normalized, "supplier_name": supplier_name, "found": False, "items": []}
+            allowed = mapping[normalized]
             docs = [
                 sanitize_document(doc)
                 for project in overview["projects"]
                 for doc in project["documents"]
-                if allowed_types is None or doc["document_type"] in allowed_types
+                if doc["document_type"] in allowed
             ]
             return {
                 "window": normalized,
@@ -288,12 +335,14 @@ def reveal_payment_accounts(
             detail={"document_id": document_id, "action": normalized_action},
             tenant_id=tenant_id,
         )
-        return {
+        result = {
             "document_id": document_id,
             "payer_account": row["payer_account"],
             "payee_account": row["payee_account"],
             "action": normalized_action,
         }
+    clear_read_cache()
+    return result
 
 
 def remove_document(
@@ -306,13 +355,11 @@ def remove_document(
 ) -> dict[str, Any]:
     normalized_role = _require_role(role, FINANCE_ROLES)
     with connect(Path(db_path)) as conn:
-        return recall_store.remove_document(
-            conn,
-            tenant_id,
-            document_id,
-            f"recall:{normalized_role}",
-            reason=reason,
+        result = recall_store.remove_document(
+            conn, tenant_id, document_id, f"recall:{normalized_role}", reason=reason
         )
+    clear_read_cache()
+    return result
 
 
 def restore_document(
@@ -324,12 +371,9 @@ def restore_document(
 ) -> dict[str, Any]:
     normalized_role = _require_role(role, FINANCE_ROLES)
     with connect(Path(db_path)) as conn:
-        return recall_store.restore_document(
-            conn,
-            tenant_id,
-            document_id,
-            f"recall:{normalized_role}",
-        )
+        result = recall_store.restore_document(conn, tenant_id, document_id, f"recall:{normalized_role}")
+    clear_read_cache()
+    return result
 
 
 def purge_expired(
@@ -349,9 +393,20 @@ def purge_expired(
             detail={"document_ids": purged, "count": len(purged)},
             tenant_id=tenant_id,
         )
-        return {"purged_document_ids": purged, "count": len(purged)}
+        result = {"purged_document_ids": purged, "count": len(purged)}
+    clear_read_cache()
+    return result
 
 
+@_cached_read(
+    "missing_reminders",
+    lambda _args, kwargs, role: (
+        role,
+        kwargs.get("tenant_id", TENANT_ID),
+        bool(kwargs.get("supplier_name")),
+        recall_store.normalize_supplier_name(kwargs.get("supplier_name") or ""),
+    ),
+)
 def missing_evidence_reminders(
     *,
     role: str = "agent",
@@ -359,7 +414,6 @@ def missing_evidence_reminders(
     tenant_id: str = TENANT_ID,
     db_path: Path | str = DB_PATH,
 ) -> list[dict[str, Any]]:
-    _require_role(role, READ_ROLES)
     params: list[Any] = [tenant_id]
     supplier_clause = ""
     if supplier_name:
@@ -378,7 +432,7 @@ def missing_evidence_reminders(
             """,
             tuple(params),
         ).fetchall()
-    reminders: list[dict[str, Any]] = []
+    reminders = []
     for row in rows:
         missing = json.loads(row["missing_types_json"] or "[]")
         labels = [recall_store.DOCUMENT_TYPE_LABELS.get(kind, kind) for kind in missing]
@@ -395,9 +449,15 @@ def missing_evidence_reminders(
     return reminders
 
 
-def get_document_file(document_id: int, *, role: str, tenant_id: str = TENANT_ID) -> Path:
+def get_document_file(
+    document_id: int,
+    *,
+    role: str,
+    tenant_id: str = TENANT_ID,
+    db_path: Path | str = DB_PATH,
+) -> Path:
     _require_role(role, READ_ROLES)
-    with connect() as conn:
+    with connect(Path(db_path)) as conn:
         row = conn.execute(
             "SELECT stored_path FROM ingested_documents WHERE tenant_id = ? AND id = ?",
             (tenant_id, document_id),

@@ -19,7 +19,7 @@ def connect(path: Path = DB_PATH) -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(str(path), timeout=30)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = NORMAL")
     try:
         yield conn
         conn.commit()
@@ -32,6 +32,7 @@ def connect(path: Path = DB_PATH) -> Iterator[sqlite3.Connection]:
 
 def init_db(path: Path = DB_PATH) -> None:
     with connect(path) as conn:
+        conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS audit_events (
