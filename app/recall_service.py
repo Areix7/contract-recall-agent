@@ -41,22 +41,32 @@ def _mask_value_for_field(field_name: str, value: Any) -> Any:
 
 
 def _sanitize_extracted(extracted: dict[str, Any]) -> dict[str, Any]:
-    sanitized: dict[str, Any] = {}
-    for key, value in extracted.items():
-        if key in {"payer_account", "payee_account", "account"} and isinstance(value, str):
-            sanitized[key] = mask_account(value)
-        elif key == "fields" and isinstance(value, list):
-            sanitized[key] = [
-                {
-                    **field,
-                    "value": _mask_value_for_field(str(field.get("field_name") or ""), field.get("value")),
-                }
-                for field in value
-                if isinstance(field, dict)
-            ]
-        else:
-            sanitized[key] = value
-    return sanitized
+    def sanitize_value(value: Any, key_hint: str = "") -> Any:
+        if isinstance(value, dict):
+            field_name = str(value.get("field_name") or "")
+            field_is_account = any(
+                token in field_name.lower() for token in ("account", "账号", "账户")
+            )
+            result: dict[str, Any] = {}
+            for key, item in value.items():
+                key_text = str(key)
+                key_is_account = any(
+                    token in key_text.lower() for token in ("account", "账号", "账户")
+                )
+                if isinstance(item, str) and (key_is_account or (key_text == "value" and field_is_account)):
+                    result[key] = mask_account(item)
+                else:
+                    result[key] = sanitize_value(item, key_text)
+            return result
+        if isinstance(value, list):
+            return [sanitize_value(item, key_hint) for item in value]
+        if isinstance(value, str) and any(
+            token in key_hint.lower() for token in ("account", "账号", "账户")
+        ):
+            return mask_account(value)
+        return value
+
+    return sanitize_value(extracted)
 
 
 def sanitize_document(document: dict[str, Any]) -> dict[str, Any]:

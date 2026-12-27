@@ -616,7 +616,7 @@ class RecallApiPrototypeTests(unittest.TestCase):
 
         page = self.client.get("/recall")
         self.assertEqual(page.status_code, 200)
-        for label in ("Agent 数字智能", "飞书自动入库", "合同库", "电子单据", "付款信息留底", "移除回收区", "审计"):
+        for label in ("Agent 数字智能", "检索证据", "自动入库", "合同库", "电子单据", "付款信息留底", "移除回收区", "审计"):
             self.assertIn(label, page.text)
         self.assertNotIn("页面供应商视图", page.text)
 

@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS ingested_documents (
     stored_path TEXT NOT NULL,
     file_sha256 TEXT NOT NULL,
     contract_number TEXT,
+    order_number TEXT,
     product_model TEXT,
     amount REAL,
     purchase_date TEXT,
@@ -171,6 +172,12 @@ def init_recall_db(path: Path | str = DB_PATH) -> None:
         init_db(target)
         with connect(target) as conn:
             conn.executescript(RECALL_SCHEMA)
+            columns = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(ingested_documents)").fetchall()
+            }
+            if "order_number" not in columns:
+                conn.execute("ALTER TABLE ingested_documents ADD COLUMN order_number TEXT")
         try:
             stat = target.stat()
             _INITIALIZED_DATABASES[resolved] = (stat.st_dev, stat.st_ino)
@@ -262,6 +269,7 @@ def _validate_extraction(extraction: dict[str, Any]) -> dict[str, Any]:
         "document_type": document_type,
         "supplier_name": supplier_name,
         "contract_number": extraction.get("contract_number"),
+        "order_number": extraction.get("order_number"),
         "product_model": extraction.get("product_model"),
         "amount": amount,
         "purchase_date": extraction.get("purchase_date"),
@@ -511,6 +519,7 @@ def process_feishu_event(
             "stored_path": str(stored_path),
             "file_sha256": file_sha256,
             "contract_number": extraction_data["contract_number"],
+            "order_number": extraction_data["order_number"],
             "product_model": extraction_data["product_model"],
             "amount": extraction_data["amount"],
             "purchase_date": extraction_data["purchase_date"],

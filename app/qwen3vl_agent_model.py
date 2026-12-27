@@ -102,9 +102,13 @@ class Qwen3VLAgentModel:
     def _ensure_loaded(self) -> None:
         if self._model is not None:
             return
+        if self._last_error and os.getenv("LINKCRUX_MODEL_RETRY_FAILED_LOAD", "0") != "1":
+            raise RuntimeError(f"model load previously failed: {self._last_error}")
         with self._load_lock:
             if self._model is not None:
                 return
+            if self._last_error and os.getenv("LINKCRUX_MODEL_RETRY_FAILED_LOAD", "0") != "1":
+                raise RuntimeError(f"model load previously failed: {self._last_error}")
             if not self._model_path.is_dir():
                 self._last_error = f"FileNotFoundError: {self._model_path}"
                 raise FileNotFoundError(f"Agent model directory not found: {self._model_path}")
@@ -123,6 +127,7 @@ class Qwen3VLAgentModel:
                     "dtype": torch.bfloat16,
                     "device_map": "auto",
                     "low_cpu_mem_usage": True,
+                    "use_kernels": False,
                 }
                 if self._load_4bit:
                     kwargs["quantization_config"] = BitsAndBytesConfig(
@@ -203,6 +208,7 @@ class Qwen3VLAgentModel:
         *,
         history: list[dict[str, Any]] | None = None,
         cache_material: dict[str, Any] | None = None,
+        images: list[str | Path] | None = None,
         max_new_tokens: int = 420,
     ) -> str:
         import torch
@@ -218,6 +224,19 @@ class Qwen3VLAgentModel:
             key_material = dict(cache_material)
         key_material["model_id"] = self._model_id
         key_material["max_new_tokens"] = max_new_tokens
+        if images:
+            image_keys = []
+            for image in images:
+                if isinstance(image, (str, Path)):
+                    image_path = Path(image).resolve()
+                    try:
+                        stat = image_path.stat()
+                        image_keys.append((str(image_path), stat.st_size, stat.st_mtime_ns))
+                    except OSError:
+                        image_keys.append(str(image_path))
+                else:
+                    image_keys.append(str(image))
+            key_material["images"] = image_keys
         cache_key = hashlib.sha256(
             json.dumps(key_material, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
                 "utf-8"
@@ -233,7 +252,7 @@ class Qwen3VLAgentModel:
             self._cache_misses += 1
 
         self._ensure_loaded()
-        messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
+        messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
         for item in (history or [])[-10:]:
             if not isinstance(item, dict):
                 continue
@@ -241,7 +260,15 @@ class Qwen3VLAgentModel:
             content = str(item.get("content") or "").strip()
             if role in {"user", "assistant"} and content:
                 messages.append({"role": role, "content": content[:2000]})
-        messages.append({"role": "user", "content": user_prompt})
+        if images:
+            content: list[dict[str, Any]] = [
+                {"type": "image", "image": str(Path(image).resolve()) if isinstance(image, (str, Path)) else image}
+                for image in images
+            ]
+            content.append({"type": "text", "text": user_prompt})
+            messages.append({"role": "user", "content": content})
+        else:
+            messages.append({"role": "user", "content": user_prompt})
 
         with self._infer_lock:
             with self._cache_lock:

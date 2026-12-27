@@ -1,0 +1,23 @@
+[mcp_servers.contract_recall]
+command = "/mnt/d/qwen2.5-1.5b-instruct/.venv/bin/python"
+args = ["-m", "app.recall_mcp"]
+startup_timeout_sec = 15
+tool_timeout_sec = 360
+required = false
+enabled_tools = [
+  "get_pipeline_status",
+  "list_suppliers",
+  "get_supplier_overview",
+  "search_supplier",
+  "get_missing_evidence",
+  "recall_evidence",
+  "get_document_metadata",
+]
+default_tools_approval_mode = "approve"
+
+[mcp_servers.contract_recall.env]
+PYTHONPATH = "/mnt/d/Agent/contract-recall-agent"
+LINKCRUX_DATA_DIR = "/mnt/d/Agent/contract-recall-agent/data"
+LINKCRUX_DB_PATH = "/mnt/d/Agent/contract-recall-agent/data/contracts.sqlite3"
+LINKCRUX_TENANT_ID = "linkcrux-demo"
+LINKCRUX_SERVICE_URL = "http://127.0.0.1:8775"

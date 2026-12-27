@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import DB_PATH, TENANT_ID
-from . import feishu, recall_notifications, recall_service, recall_store
+from . import feishu, recall_notifications, recall_retrieval, recall_service, recall_store
 from .model_settings import discover_models, load_model_settings
 from .qwen3vl_agent_model import get_agent_model
 
@@ -544,6 +544,30 @@ async def chat(
             doc for doc in electronic if doc["document_type"] == "payment_receipt"
         ]
 
+    model_runtime = get_agent_model()
+    should_use_model = _model_enabled(use_model)
+    try:
+        evidence_package = await recall_retrieval.build_evidence_package(
+            message,
+            canonical_supplier,
+            role=role,
+            tenant_id=tenant_id,
+            db_path=db_path,
+            use_sag2=bool(should_use_model and model_runtime.model_path.is_dir()),
+        )
+    except Exception as exc:
+        evidence_package = {
+            "status": "failed",
+            "query": message,
+            "supplier_name": canonical_supplier,
+            "ranking_stage": "BM25_FALLBACK",
+            "error": f"{type(exc).__name__}: {exc}",
+            "citations": [],
+            "conflicts": [],
+            "missing_evidence": reminders,
+            "scope": {"supplier_isolated": True, "account_masked": True, "role": role},
+        }
+
     try:
         reminder_results = await recall_notifications.notify_missing_evidence(
             reminders,
@@ -560,8 +584,6 @@ async def chat(
         canonical_supplier, cooperation, reminders, contracts, selected_electronic, wants
     )
 
-    model_runtime = get_agent_model()
-    should_use_model = _model_enabled(use_model)
     final_answer = deterministic
     used_model = False
     model_error = None
@@ -588,12 +610,15 @@ async def chat(
                 for doc in selected_electronic
             ] if wants["electronic"] or wants["payment"] or wants["all"] else [],
             "answer_basis": deterministic,
+            "retrieval_evidence": recall_retrieval.compact_for_prompt(evidence_package),
         }
         model_name = str(model_runtime.status().get("model_id") or "本地模型").split("/")[-1]
         system_prompt = (
             "你是本地合同资料召回助手的主 Agent。请基于给定 facts 和对话上下文自然回答用户问题。"
             "只能依据 facts 回答，不得跨供应商，不得编造数字，不得输出完整银行账户。"
             "必须使用中文；问什么就围绕什么回答，可以自然解释，但不得改变确定的合作次数、项目状态和缺失材料名称。"
+            "facts 中的 retrieval_evidence 是 SQLite 过滤、BM25、SAG2 与证据包的真实结果；引用时只能引用其中存在的文件名、字段和缺失材料。"
+            "如果 ranking_stage 是 BM25_FALLBACK 或 status 不是 ok，不得声称 SAG2 重排成功。"
             f"当前加载的本地模型是 {model_name}。"
         )
         try:
@@ -685,6 +710,11 @@ async def chat(
         },
         {"agent": "contract_subagent", "action": "只读查询合同与证据", "count": len(contracts)},
         {"agent": "electronic_subagent", "action": "只读查询订单、发票、付款回单与缺证", "count": len(selected_electronic), "missing_projects": len(reminders)},
+        {
+            "agent": "retrieval_workflow",
+            "action": f"SQLite ACL 过滤 → BM25 → {evidence_package.get('ranking_stage', 'BM25_FALLBACK')} → 证据包",
+            "count": len(evidence_package.get("citations") or []),
+        },
         {"agent": "workflow", "action": "24小时去重后处理飞书缺单提醒", "results": reminder_results},
     ]
     result = {
@@ -694,6 +724,7 @@ async def chat(
         "completed_cooperation_count": cooperation["completed_cooperation_count"],
         "incomplete_project_count": cooperation["incomplete_project_count"],
         "sections": sections,
+        "evidence": evidence_package,
         "reminder_results": reminder_results,
         "trace": trace,
         "model": {
@@ -715,6 +746,18 @@ def status() -> dict[str, Any]:
         "use_model": _model_enabled(None),
         "read_only": True,
         "agents": ["main_agent", "contract_subagent", "electronic_subagent"],
+        "pipeline": [
+            "knowledge_sources",
+            "sqlite_acl_filter",
+            "bm25",
+            "sag2",
+            "evidence_package",
+            "main_agent",
+            "mcp_readonly_tools",
+            "workflow_audit",
+            "obsidian_retrospective",
+        ],
+        "retrieval": recall_retrieval.retrieval_status(),
         "strict_supplier_scope": True,
         "feishu_ingest_configured": bool(ingest["connected"]),
         "feishu_ingest_credentials_saved": bool(ingest["credentials_saved"]),

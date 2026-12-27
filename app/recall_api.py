@@ -3,11 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.templating import Jinja2Templates
 
-from . import feishu, recall_agent, recall_service, recall_store
+from . import feishu, recall_agent, recall_ingest, recall_retrieval, recall_service, recall_store
 from .config import ROOT, TENANT_ID
 
 router = APIRouter()
@@ -75,7 +75,50 @@ async def api_recall_agent_chat(
 async def api_recall_agent_status(role: str = Depends(get_recall_role)) -> dict[str, Any]:
     if role not in {"finance", "boss"}:
         raise HTTPException(status_code=403, detail="finance or boss role required")
-    return recall_agent.status()
+    return {**recall_agent.status(), "retrieval": recall_retrieval.retrieval_status()}
+
+
+@router.post("/api/recall/upload")
+async def api_recall_upload(
+    file: UploadFile = File(...),
+    upload_id: str | None = Form(default=None),
+    role: str = Depends(get_recall_role),
+) -> dict[str, Any]:
+    try:
+        content = await file.read()
+        return await recall_ingest.ingest_uploaded_pdf(
+            content=content,
+            filename=file.filename or "document.pdf",
+            role=role,
+            upload_id=upload_id,
+        )
+    except Exception as exc:
+        raise _http_error(exc)
+
+
+@router.get("/api/recall/retrieval/status")
+async def api_recall_retrieval_status(role: str = Depends(get_recall_role)) -> dict[str, Any]:
+    if role not in {"finance", "boss"}:
+        raise HTTPException(status_code=403, detail="finance or boss role required")
+    return recall_retrieval.retrieval_status()
+
+
+@router.post("/api/recall/retrieval/evidence")
+async def api_recall_retrieval_evidence(
+    payload: dict[str, Any] = Body(...),
+    role: str = Depends(get_recall_role),
+) -> dict[str, Any]:
+    if role not in {"finance", "boss"}:
+        raise HTTPException(status_code=403, detail="finance or boss role required")
+    try:
+        return await recall_retrieval.build_evidence_package(
+            str(payload.get("message") or payload.get("query") or ""),
+            str(payload.get("supplier_name") or ""),
+            role=role,
+            use_sag2=payload.get("use_sag2"),
+        )
+    except Exception as exc:
+        raise _http_error(exc)
 
 
 @router.post("/api/recall/agent/warmup")
