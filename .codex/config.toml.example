@@ -1,5 +1,7 @@
+# Copy this file to .codex/config.toml and replace every /absolute/path value
+# with the absolute path on the machine that runs Codex.
 [mcp_servers.contract_recall]
-command = "/mnt/d/qwen2.5-1.5b-instruct/.venv/bin/python"
+command = "/absolute/path/to/python"
 args = ["-m", "app.recall_mcp"]
 startup_timeout_sec = 15
 tool_timeout_sec = 360
@@ -16,8 +18,8 @@ enabled_tools = [
 default_tools_approval_mode = "approve"
 
 [mcp_servers.contract_recall.env]
-PYTHONPATH = "/mnt/d/Agent/contract-recall-agent"
-LINKCRUX_DATA_DIR = "/mnt/d/Agent/contract-recall-agent/data"
-LINKCRUX_DB_PATH = "/mnt/d/Agent/contract-recall-agent/data/contracts.sqlite3"
+PYTHONPATH = "/absolute/path/to/contract-recall-agent"
+LINKCRUX_DATA_DIR = "/absolute/path/to/contract-recall-agent/data"
+LINKCRUX_DB_PATH = "/absolute/path/to/contract-recall-agent/data/contracts.sqlite3"
 LINKCRUX_TENANT_ID = "linkcrux-demo"
 LINKCRUX_SERVICE_URL = "http://127.0.0.1:8775"

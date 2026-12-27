@@ -17,5 +17,14 @@ __pycache__/
 .playwright/
 .playwright-cli/
 .tmp/
+.cache/
+.pycache/
+.codex/config.toml
+models/
+*.safetensors
+*.gguf
+*.pt
+*.bin
+*.onnx
 .npm-cache/
 .DS_Store

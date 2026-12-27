@@ -26,8 +26,9 @@ def _normalize_path(value: str | Path) -> Path:
 
 def _display_path(path: Path) -> str:
     text = str(path)
-    if text.startswith("/mnt/d/"):
-        return "D:\\" + text[len("/mnt/d/") :].replace("/", "\\")
+    drive_match = re.match(r"^/mnt/([A-Za-z])/(.*)$", text)
+    if drive_match:
+        return f"{drive_match.group(1).upper()}:\\" + drive_match.group(2).replace("/", "\\")
     return text
 
 

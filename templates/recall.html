@@ -1205,7 +1205,7 @@
           '<div class="field"><label>已发现的本地权重目录</label><select id="model-option"><option value="">手动填写</option>' + options + '</select></div>' +
           '<div class="settings-form" style="margin-top:11px">' +
             '<div class="field"><label>模型 ID</label><input id="model-id-input" value="' + esc(configured.model_id || current.model_id || "") + '" autocomplete="off" placeholder="例如 Qwen/Qwen3-VL-4B-Instruct"></div>' +
-            '<div class="field"><label>本地权重路径</label><input id="model-path-input" value="' + esc(configured.model_path || current.model_path || "") + '" autocomplete="off" placeholder="/mnt/d/models/模型目录 或 D:\\models\\模型目录"></div>' +
+            '<div class="field"><label>本地权重路径</label><input id="model-path-input" value="' + esc(configured.model_path || current.model_path || "") + '" autocomplete="off" placeholder="/path/to/Qwen3-VL-4B-Instruct"></div>' +
             '<div class="field wide"><label class="checkbox-row"><input id="model-load-4bit" type="checkbox" ' + (configured.load_4bit ? "checked" : "") + '> 使用 4-bit（bitsandbytes）节省显存</label></div>' +
           '</div>' +
           '<div class="settings-actions">' +

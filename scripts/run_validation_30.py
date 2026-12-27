@@ -27,6 +27,9 @@ DB_PATH = DATA_DIR / "contracts.sqlite3"
 DOCUMENTS_DIR = DATA_DIR / "recall" / "documents"
 UPLOAD_DIR = DATA_DIR / "uploads"
 SAG2_TMP_DIR = DATA_DIR / ".tmp_sag2"
+RUNTIME_TMP_DIR = DATA_DIR / ".tmp"
+RUNTIME_CACHE_DIR = DATA_DIR / ".cache"
+RUNTIME_PYCACHE_DIR = DATA_DIR / ".pycache"
 TENANT_ID = "linkcrux-demo"
 SERVICE_URL = os.getenv("LINKCRUX_SERVICE_URL", "http://127.0.0.1:8775").rstrip("/")
 HEADERS = {"X-Recall-Role": "finance"}
@@ -141,7 +144,19 @@ def db_projects() -> list[dict[str, Any]]:
 
 
 def call_mcp(complete_supplier: str, incomplete_supplier: str, complete_query: str, first_document_id: int) -> dict[str, Any]:
-    env = {**os.environ, "PYTHONPATH": str(ROOT), "LINKCRUX_DATA_DIR": str(DATA_DIR), "LINKCRUX_DB_PATH": str(DB_PATH), "LINKCRUX_TENANT_ID": TENANT_ID, "LINKCRUX_SERVICE_URL": SERVICE_URL, "TMPDIR": "/mnt/d/Agent/.tmp", "PYTHONPYCACHEPREFIX": "/mnt/d/Agent/.pycache"}
+    for directory in (RUNTIME_TMP_DIR, RUNTIME_CACHE_DIR, RUNTIME_PYCACHE_DIR):
+        directory.mkdir(parents=True, exist_ok=True)
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(ROOT),
+        "LINKCRUX_DATA_DIR": str(DATA_DIR),
+        "LINKCRUX_DB_PATH": str(DB_PATH),
+        "LINKCRUX_TENANT_ID": TENANT_ID,
+        "LINKCRUX_SERVICE_URL": SERVICE_URL,
+        "TMPDIR": str(RUNTIME_TMP_DIR),
+        "XDG_CACHE_HOME": str(RUNTIME_CACHE_DIR),
+        "PYTHONPYCACHEPREFIX": str(RUNTIME_PYCACHE_DIR),
+    }
     child = subprocess.Popen([sys.executable, "-m", "app.recall_mcp"], cwd=str(ROOT), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
     assert child.stdin and child.stdout
     next_id = 0
